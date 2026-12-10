@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>团圆 · Animated Charcoal Cinema</title>
+<script type="importmap">
+{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  #stage { position: absolute; inset: 0; width: 1920px; height: 1080px; display: block; }
+  .layer { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+  /* 字幕：宋体、略微晕开的粉笔白，像写在炭笔画边上的旁白 */
+  #sub { position: absolute; left: 0; right: 0; top: auto; bottom: 128px; text-align: center; color: #ece7dd;
+    font-family: "Songti SC", "STSong", serif; font-size: 40px; letter-spacing: .16em; font-weight: 400;
+    text-shadow: 0 0 2px #000, 0 0 10px rgba(0,0,0,.95), 0 0 26px rgba(0,0,0,.8); }
+  #sub .who { font-size: 27px; color: #a9a39a; letter-spacing: .3em; margin-right: .6em; vertical-align: 4px; }
+  #sub.whisper { color: #cfc9bf; font-style: normal; letter-spacing: .3em; }
+  /* 片头 / 片尾卡 */
+  #card { display: flex; align-items: center; justify-content: center; flex-direction: column; color: #e9e4da;
+    font-family: "Songti SC", "STSong", serif; }
+  #cardText { font-size: 58px; letter-spacing: .35em; text-indent: .35em; }
+  #cardSmall { margin-top: 34px; font-size: 22px; letter-spacing: .4em; color: #8c877f; }
+  #black { background: #000; }
+  /* 手机录像取景 UI */
+  #rec { font-family: "PingFang SC", sans-serif; color: #f2f2f2; }
+  #rec .top { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); font-size: 30px; letter-spacing: .08em;
+    background: rgba(0,0,0,.35); padding: 4px 18px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+  #rec .dot { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #e0352b; margin-right: 12px; vertical-align: 2px; }
+  #rec .zoom { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; }
+  #rec .zoom span { width: 62px; height: 62px; border-radius: 50%; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: #ddd; }
+  #rec .zoom span.on { color: #ffd34a; font-size: 25px; width: 72px; height: 72px; margin-top: -5px; }
+  #rec .corner { position: absolute; width: 60px; height: 60px; border: 2px solid rgba(255,255,255,.55); }
+  #rec .meta { position: absolute; top: 40px; right: 56px; font-size: 22px; color: #ddd; letter-spacing: .05em; }
+  /* 播放器 UI（回看素材 / 新视频） */
+  #player { font-family: "PingFang SC", sans-serif; color: #f4f4f4; }
+  #player .topbar { position: absolute; top: 0; left: 0; right: 0; height: 110px; background: linear-gradient(rgba(0,0,0,.65), transparent); }
+  #player .title { position: absolute; top: 30px; left: 0; right: 0; text-align: center; font-size: 26px; letter-spacing: .06em; }
+  #player .title small { display: block; font-size: 19px; color: #bbb; margin-top: 4px; }
+  #player .back { position: absolute; top: 34px; left: 48px; font-size: 34px; }
+  #player .bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 150px; background: linear-gradient(transparent, rgba(0,0,0,.7)); }
+  #player .bar { position: absolute; left: 150px; right: 220px; bottom: 66px; height: 5px; background: rgba(255,255,255,.3); border-radius: 3px; }
+  #player .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; border-radius: 3px; }
+  #player .knob { position: absolute; top: -9px; width: 23px; height: 23px; border-radius: 50%; background: #fff; margin-left: -11px; }
+  #player .pp { position: absolute; left: 60px; bottom: 50px; font-size: 34px; width: 40px; text-align: center; }
+  #player .time { position: absolute; right: 50px; bottom: 54px; font-size: 24px; font-variant-numeric: tabular-nums; color: #ddd; }
+  #player .zoomtag { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); font-size: 24px; background: rgba(0,0,0,.5);
+    padding: 6px 18px; border-radius: 20px; font-variant-numeric: tabular-nums; opacity: 0; }
+  #player .bigplay { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+    background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; font-size: 46px; opacity: 0; }
+  /* 通知横幅 */
+  #notif { font-family: "PingFang SC", sans-serif; }
+  #notif .box { position: absolute; top: 34px; left: 50%; width: 780px; margin-left: -390px; padding: 22px 28px; border-radius: 30px;
+    background: rgba(40,40,40,.82); color: #f2f2f2; display: flex; gap: 22px; align-items: center; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+  #notif .ico { width: 70px; height: 70px; border-radius: 16px; background: linear-gradient(135deg,#eee,#9a9a9a); flex: none; }
+  #notif .t1 { font-size: 26px; font-weight: 600; }
+  #notif .t2 { font-size: 24px; color: #d6d6d6; margin-top: 4px; }
+  #notif .when { margin-left: auto; align-self: flex-start; font-size: 20px; color: #aaa; }
+  /* 相册 UI */
+  #gallery { font-family: "PingFang SC", sans-serif; color: #f4f4f4; }
+  #gallery .topbar { position: absolute; top: 0; left: 0; right: 0; height: 120px; background: linear-gradient(rgba(0,0,0,.7), transparent); }
+  #gallery .title { position: absolute; top: 28px; left: 0; right: 0; text-align: center; font-size: 27px; }
+  #gallery .title small { display: block; font-size: 19px; color: #bbb; margin-top: 4px; }
+  #gallery .back { position: absolute; top: 34px; left: 48px; font-size: 34px; }
+  /* 胶片颗粒 + 轻微闪烁由 shader 完成，这里只做最外层的暗角压边 */
+  #frameVig { opacity: 1; background: radial-gradient(ellipse at 50% 50%, transparent 62%, rgba(0,0,0,.35) 100%); }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+
+<div id="rec" class="layer">
+  <div class="corner" style="left:40px;top:40px;border-right:none;border-bottom:none"></div>
+  <div class="corner" style="right:40px;top:40px;border-left:none;border-bottom:none;opacity:0"></div>
+  <div class="top"><span class="dot" id="recDot"></span><span id="recTime">00:00:00</span></div>
+  <div class="meta" id="recMeta">1080P · 30</div>
+  <div class="zoom"><span id="z1">1×</span><span id="z5">5</span><span id="z10">15</span></div>
+</div>
+
+<div id="player" class="layer">
+  <div class="topbar"></div>
+  <div class="back">‹</div>
+  <div class="title" id="plTitle">今天 17:42<small id="plSub">视频</small></div>
+  <div class="zoomtag" id="plZoom">放大 1.0×</div>
+  <div class="bigplay" id="plBig">▶</div>
+  <div class="bottom"></div>
+  <div class="pp" id="plPP">❚❚</div>
+  <div class="bar"><div class="fill" id="plFill"></div><div class="knob" id="plKnob"></div></div>
+  <div class="time" id="plTime">00:24 / 00:38</div>
+</div>
+
+<div id="gallery" class="layer">
+  <div class="topbar"></div>
+  <div class="back">‹</div>
+  <div class="title" id="glTitle">刚刚<small id="glSub">23:58</small></div>
+</div>
+
+<div id="notif" class="layer">
+  <div class="box"><div class="ico"></div>
+    <div><div class="t1">相册</div><div class="t2">已保存 1 个新视频</div></div>
+    <div class="when">刚刚</div></div>
+</div>
+
+<div id="black" class="layer"></div>
+<div id="card" class="layer"><div id="cardText"></div><div id="cardSmall"></div></div>
+<div id="sub" class="layer"></div>
+
+<script type="module" src="./film.js"></script>
+</body>
+</html>

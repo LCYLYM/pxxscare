@@ -1,0 +1,6 @@
+{
+  "name": "拼夕夕",
+  "description": "高还原电商界面伪装下的中式日常模拟恐怖互动应用，包含砍一刀免单、夕夕果园、夕夕买菜自提与异常客服体验。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

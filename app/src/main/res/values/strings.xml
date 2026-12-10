@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">拼夕夕</string>
+    <string name="search_default_hint">台铃电动车充电器</string>
+    <string name="search_corrupt_hint">幸福里7栋未取件名单</string>
+    <string name="tab_home">首页</string>
+    <string name="tab_video">夕夕视频</string>
+    <string name="tab_coupon">点我领券</string>
+    <string name="tab_chat">聊天</string>
+    <string name="tab_profile">个人中心</string>
+    <string name="entry_flash_sale">限时秒杀</string>
+    <string name="entry_recharge">充值中心</string>
+    <string name="entry_orchard">夕夕果园</string>
+    <string name="entry_slash">9块9特卖</string>
+    <string name="entry_more">砍价免费拿</string>
+    <string name="grocery_title">夕夕买菜</string>
+    <string name="grocery_sub">明天自提</string>
+    <string name="subsidy_title">百亿补贴</string>
+    <string name="subsidy_sub">官方补贴</string>
+    <string name="btn_reset_disguise">恢复初始日常伪装</string>
+</resources>
