@@ -100,7 +100,8 @@ class PxxPreferencesRepository(private val context: Context) {
             val merged = (newEvents + existing).distinctBy { "${it.helperAlias}_${it.cutText}" }.take(15)
             prefs[Keys.SAVED_ASSISTS_JSON] = PxxCloudSyncClient.serializeHelpersToJson(merged)
             val currentPoints = prefs[Keys.ANOMALY_POINTS] ?: 0
-            val targetFloor = minStage * 22
+            val stageFloors = intArrayOf(0, 9, 22, 48, 76)
+            val targetFloor = stageFloors[minStage.coerceIn(0, 4)]
             prefs[Keys.ANOMALY_POINTS] = maxOf(currentPoints + 8, targetFloor).coerceIn(0, 100)
         }
     }

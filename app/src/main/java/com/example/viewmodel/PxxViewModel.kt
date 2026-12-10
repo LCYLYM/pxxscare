@@ -458,7 +458,8 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         val myTail = state.deviceTail
         _uiState.update { it.copy(detectedClipboardPayload = null) }
 
-        if (payload.isAckReceipt) {
+        val isOwnRoomReceipt = payload.isAckReceipt && payload.roomCode.isNotBlank() && payload.roomCode == state.activeRoomCode
+        if (isOwnRoomReceipt) {
             // 收到好友从网页端或另一台APP发回的回执接力口令：无须后端，直接解出全部帮砍链落盘！
             val incomingChain = payload.helperChain.ifEmpty {
                 listOf(
@@ -499,7 +500,7 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         onCopyReceiptToClipboard(ackText)
 
         viewModelScope.launch {
-            repository.mergeTokenAssists(updatedChain, payload.anomalyStage)
+            repository.addAnomalyPoints(10)
             soundEngine.playFolkloreKnock()
             showToast("已帮砍成功！内嵌接力记录的回执口令已自动复制，发回给好友即可入账")
             delay(480L)

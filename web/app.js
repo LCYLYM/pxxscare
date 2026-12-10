@@ -65,6 +65,58 @@
     return 0;
   }
 
+  const STAGE_FLOOR = [0, 9, 22, 48, 76];
+
+  function raiseToStage(stage) {
+    const floor = STAGE_FLOOR[Math.max(0, Math.min(4, stage | 0))];
+    if (state.anomalyPoints < floor) state.anomalyPoints = floor;
+    saveState();
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
+  }
+
+  function mergeAssists(incoming, existing) {
+    const seen = new Set();
+    return [...incoming, ...existing].filter((a) => {
+      const k = `${a.helperAlias}_${a.cutText}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 15);
+  }
+
+  function legacyCopy(text) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(() => true, () => legacyCopy(text));
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function clearUrlToken() {
+    if (/[?#&]pxx=|[?&]k=/.test(location.search + location.hash) && history.replaceState) {
+      history.replaceState(null, "", location.pathname);
+    }
+  }
+
   function addAnomaly(delta) {
     state.anomalyPoints = Math.max(0, Math.min(100, state.anomalyPoints + delta));
     saveState();
@@ -179,8 +231,8 @@
 
   function buildShareText(payload) {
     const b64 = encodeSharePayload(payload);
-    const base = location.origin.includes("http") ? location.origin : "https://pxx.syal.site";
-    const link = `${base}/?pxx=${b64}`;
+    const base = /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/[^/]*$/, "") : "https://pxx.syal.site/";
+    const link = `${base}?pxx=${b64}`;
     if (payload.isAckReceipt) {
       return `【拼夕夕】${payload.helperAlias || "同城好友"}已帮尾号${payload.inviterTail}应下一刀（累计${(payload.helperChain || []).length}人应声），复制整段文字打开拼夕夕APP或点开 ${link} 查收助力回执 ￥PXX-${payload.roomCode}-${b64}￥`;
     }
@@ -208,21 +260,23 @@
       const obj = JSON.parse(b64UrlToUtf8(b64));
       const chain = (obj.l || []).map((row) => {
         const parts = String(row).split("|");
-        return { helperAlias: parts[0] || "同城好友", cutText: parts[1] || "-0.009元", folkloreNote: parts[2] || "口令跨端应声" };
+        return { helperAlias: (parts[0] || "同城好友").slice(0, 12), cutText: (parts[1] || "-0.009元").slice(0, 12), folkloreNote: (parts[2] || "口令跨端应声").slice(0, 30) };
       });
       if (obj.a === 1 && obj.h && !chain.some((x) => x.helperAlias === obj.h)) {
         chain.unshift({ helperAlias: obj.h, cutText: "-0.009元", folkloreNote: "回执口令已应约 · 替号主分担半柱香" });
       }
+      const room = String(obj.r || code).toUpperCase();
+      const tail = String(obj.u || "");
       return {
-        roomCode: obj.r || code,
-        inviterTail: obj.u || "4404",
-        sceneType: obj.t || "SLASH",
-        itemTitle: obj.i || "500元现金免单",
-        productId: obj.p || "",
-        cutCount: Number(obj.c || 1),
-        anomalyStage: Number(obj.s || 1),
+        roomCode: /^[A-Z0-9]{6}$/.test(room) ? room : code,
+        inviterTail: /^\d{4}$/.test(tail) ? tail : "4404",
+        sceneType: ["SLASH", "ORCHARD", "GROCERY", "ITEM"].includes(obj.t) ? obj.t : "SLASH",
+        itemTitle: String(obj.i || "500元现金免单").slice(0, 20),
+        productId: DATA.products.some((x) => x.id === obj.p) ? obj.p : "",
+        cutCount: Math.max(1, Math.min(999, parseInt(obj.c, 10) || 1)),
+        anomalyStage: Math.max(0, Math.min(4, parseInt(obj.s, 10) || 1)),
         isAckReceipt: obj.a === 1,
-        helperAlias: obj.h || "",
+        helperAlias: String(obj.h || "").slice(0, 12),
         helperChain: chain,
         rawB64: b64
       };
@@ -573,7 +627,7 @@
     const rem = cuts < remMap.length ? remMap[cuts] : "0.00001";
     const pct = cuts === 0 ? "99.90" : cuts === 1 ? "99.98" : cuts === 2 ? "99.99" : "99.999";
     const helpers = [
-      ...state.savedTokenAssists.map((a) => ({ name: `口令好友「${a.helperAlias}」`, loc: `刚刚 · ${a.folkloreNote}`, cut: a.cutText, eerie: true })),
+      ...state.savedTokenAssists.map((a) => ({ name: `口令好友「${esc(a.helperAlias)}」`, loc: `刚刚 · ${esc(a.folkloreNote)}`, cut: esc(a.cutText), eerie: true })),
       ...DATA.slashHelpers.slice(0, Math.min(DATA.slashHelpers.length, state.slashCount + 1))
     ];
     return `
@@ -1016,18 +1070,18 @@
         <div class="modal-backdrop">
           <div class="modal-card modal-red" style="text-align:center;">
             <span style="background:rgba(0,0,0,0.25);color:#FFD54F;font-size:11px;font-weight:700;padding:3px 10px;border-radius:99px;">
-              ${t.isAckReceipt ? "已识别好友回执夕口令" : "已识别跨端拼夕夕口令"}
+              ${t.isAckReceipt && t.roomCode === state.roomCode ? "已识别好友回执夕口令" : t.isAckReceipt ? "已识别接力夕口令（可继续帮砍）" : "已识别跨端拼夕夕口令"}
             </span>
             <div style="font-size:19px;font-weight:900;margin:12px 0 8px;">
-              ${t.isAckReceipt ? `好友「${t.helperAlias || "同城拼友"}」已替您应下一刀` : `尾号 ${t.inviterTail} 邀您帮砍一刀`}
+              ${t.isAckReceipt ? `好友「${esc(t.helperAlias || "同城拼友")}」已替您应下一刀` : `尾号 ${esc(t.inviterTail)} 邀您帮砍一刀`}
             </div>
             <div style="background:#FFF;color:#222;border-radius:10px;padding:12px;margin-bottom:12px;">
-              <div style="font-weight:800;font-size:13.5px;">拼单项目：${t.itemTitle}</div>
+              <div style="font-weight:800;font-size:13.5px;">拼单项目：${esc(t.itemTitle)}</div>
               <div style="color:#E02E24;font-size:12px;margin-top:4px;">房间 #${t.roomCode} · 内嵌 ${(t.helperChain || []).length} 条接力应声记录</div>
-              ${!t.isAckReceipt ? `<input id="helperNameInput" placeholder="输入您的称呼（如：阿杰 / 对门邻居）" style="width:100%;margin-top:8px;padding:8px;border:1px solid #DDD;border-radius:6px;font-size:12.5px;" />` : ""}
+              ${!(t.isAckReceipt && t.roomCode === state.roomCode) ? `<input id="helperNameInput" placeholder="输入您的称呼（如：阿杰 / 对门邻居）" style="width:100%;margin-top:8px;padding:8px;border:1px solid #DDD;border-radius:6px;font-size:12.5px;" />` : ""}
             </div>
             <button class="btn-pill btn-gold" data-act="confirm-token" style="margin-bottom:8px;">
-              ${t.isAckReceipt ? "立即合并回执入账" : "帮TA砍一刀（生成回执口令）"}
+              ${t.isAckReceipt && t.roomCode === state.roomCode ? "立即合并回执入账" : "帮TA砍一刀（生成回执口令）"}
             </button>
             <div data-act="close-token" style="font-size:12px;opacity:0.78;cursor:pointer;padding:4px;">暂不帮砍</div>
           </div>
@@ -1042,7 +1096,7 @@
               <strong style="color:#E02E24;font-size:15.5px;">夕口令跨端分享 · ${ui.shareModal.label}</strong>
               <span style="background:#E8F5E9;color:#2E7D32;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">免服务端状态链</span>
             </div>
-            <div style="background:#F7F7F7;border:1px solid #E0E0E0;border-radius:8px;padding:10px;font-size:12px;line-height:1.45;word-break:break-all;margin-bottom:10px;">${ui.shareModal.text}</div>
+            <div style="background:#F7F7F7;border:1px solid #E0E0E0;border-radius:8px;padding:10px;font-size:12px;line-height:1.45;word-break:break-all;max-height:150px;overflow-y:auto;margin-bottom:10px;">${esc(ui.shareModal.text)}</div>
             <button class="btn-pill btn-red" data-act="copy-share" style="margin-bottom:12px;padding:10px;">一键复制夕口令（可发给APP或网页好友）</button>
             <div style="border-top:1px solid #EBEBEB;padding-top:10px;">
               <div style="font-size:12px;font-weight:700;margin-bottom:6px;">收到朋友发来的口令？粘贴在下方直接识别：</div>
@@ -1329,41 +1383,48 @@
         else if (act === "close-share") { ui.shareModal = null; render(); }
         else if (act === "copy-share") {
           const txt = ui.shareModal.text;
-          if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
           ui.shareModal = null;
-          showToast("夕口令已复制！发给朋友打开网页或拼夕夕APP即可跨端联动");
+          copyText(txt).then((ok) => {
+            showToast(ok ? "夕口令已复制！发给朋友打开网页或拼夕夕APP即可跨端联动" : `复制失败，请长按手动复制：${txt}`);
+          });
         }
         else if (act === "parse-pasted") {
           const box = document.getElementById("pasteTokenBox");
-          const raw = box && box.value.trim() ? box.value.trim() : (ui.shareModal ? ui.shareModal.text : "");
+          const raw = box ? box.value.trim() : "";
           const parsed = parseShareToken(raw);
           ui.shareModal = null;
           if (parsed) { ui.detectedToken = parsed; render(); }
           else showToast("未识别到有效夕口令，请确认包含 ￥PXX-...￥");
         }
-        else if (act === "close-token") { ui.detectedToken = null; render(); }
+        else if (act === "close-token") { ui.detectedToken = null; clearUrlToken(); render(); }
         else if (act === "confirm-token") {
           const t = ui.detectedToken;
+          const isOwnRoomReceipt = t.isAckReceipt && t.roomCode === state.roomCode;
           const inp = document.getElementById("helperNameInput");
           const alias = (inp && inp.value.trim()) || `网页好友${state.deviceTail.slice(-2)}`;
           ui.detectedToken = null;
-          if (t.isAckReceipt) {
-            state.savedTokenAssists = [...(t.helperChain || []), ...state.savedTokenAssists].slice(0, 12);
+          clearUrlToken();
+          if (isOwnRoomReceipt) {
+            state.savedTokenAssists = mergeAssists(t.helperChain || [], state.savedTokenAssists);
+            state.slashCount = Math.max(state.slashCount, 0);
             addAnomaly(8);
+            raiseToStage(t.anomalyStage);
             playFolkloreKnock();
             ui.sub = { type: "SLASH" };
+            render();
             showToast(`已从回执口令合并 ${(t.helperChain || []).length || 1} 条好友应声记录！`);
           } else {
             const evObj = { helperAlias: alias, cutText: t.cutCount >= 2 ? "-0.0001元" : "-0.009元", folkloreNote: "网页口令应声 · 已替号主按手印作保" };
-            const chain = [evObj, ...(t.helperChain || [])].slice(0, 8);
-            state.savedTokenAssists = chain;
+            const chain = mergeAssists([evObj], t.helperChain || []).slice(0, 8);
             addAnomaly(10);
+            raiseToStage(t.anomalyStage);
             const ackPayload = { ...t, cutCount: t.cutCount + 1, anomalyStage: Math.max(t.anomalyStage, getStage()) + 1, isAckReceipt: true, helperAlias: alias, helperChain: chain };
             const ackText = buildShareText(ackPayload);
-            if (navigator.clipboard) navigator.clipboard.writeText(ackText).catch(() => {});
             ui.sub = t.productId ? { type: "DETAIL", id: t.productId } : { type: "SLASH" };
             render();
-            showToast("帮砍成功！回执夕口令已自动复制，发回给好友即可在APP或网页入账");
+            copyText(ackText).then((ok) => {
+              showToast(ok ? "帮砍成功！回执夕口令已自动复制，发回给好友即可在APP或网页入账" : `帮砍成功！复制失败，请长按手动复制回执口令：${ackText}`);
+            });
             setTimeout(() => triggerJumpscare("PEEPHOLE_FACE", "别人的买命尾款你也敢替他应？回执已经签上你名字了"), 450);
           }
         }
@@ -1373,7 +1434,7 @@
           ui.sub = null;
           ui.tab = "HOME";
           ui.lastWheelMsg = "";
-          if (history.replaceState) history.replaceState(null, "", location.pathname);
+          clearUrlToken();
           showToast("已恢复100%正常拼夕夕伪装状态，可放心发给朋友体验");
         }
       };
