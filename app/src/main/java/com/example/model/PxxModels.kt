@@ -1,5 +1,7 @@
 package com.example.model
 
+import androidx.annotation.DrawableRes
+
 enum class BottomTab {
     HOME,
     VIDEO,
@@ -16,7 +18,7 @@ sealed interface SubScreen {
     data object Grocery : SubScreen
     data class PromoChannel(val channelType: PromoChannelType) : SubScreen
     data object Recharge : SubScreen
-    data class ChatDetail(val threadId: String) : SubScreen
+    data class ChatDetail(val threadId: String, val contextProductId: String? = null) : SubScreen
     data object Search : SubScreen
     data class OrderLogistics(val orderId: String) : SubScreen
 }
@@ -45,7 +47,9 @@ enum class JumpscareType {
     COLD_LOCKER_LEADER,
     MIRROR_DELAY_FACE,
     ORCHARD_HUAI_EYE,
-    CHARGER_SHELL_SHADOW
+    CHARGER_SHELL_SHADOW,
+    DOOR_GAP_FINGERS,
+    RED_THREAD_HAND
 }
 
 data class BuyerReplyComment(
@@ -75,13 +79,22 @@ data class PxxProduct(
     val soldCountText: String,
     val anomalySoldText: String,
     val posterType: PosterVisualType,
+    @DrawableRes val posterResId: Int,
+    @DrawableRes val buyerPhotoResId: Int,
+    val zoomOriginX: Float,
+    val zoomOriginY: Float,
+    val chatThreadId: String,
     val posterHeadline: String,
     val posterSubPill: String,
     val posterFooter: String,
+    val anomalyPosterFooter: String,
+    val posterBadge: String,
+    val anomalyBadge: String,
     val skuOptions: List<String>,
     val anomalySkuOption: String,
     val buyerRawCaption: String,
     val buyerPhotoJumpscare: JumpscareType,
+    val scareWhisper: String,
     val groupBuyPartnerName: String,
     val reviews: List<ProductReview>
 )
@@ -89,6 +102,7 @@ data class PxxProduct(
 data class GroceryItem(
     val id: String,
     val tabCategory: String,
+    @DrawableRes val imageResId: Int,
     val normalName: String,
     val anomalyName: String,
     val spec: String,
@@ -129,6 +143,9 @@ data class ChatThread(
     val roleTag: String,
     val unreadCount: Int,
     val avatarSeed: Int,
+    @DrawableRes val avatarResId: Int,
+    val autoFallbackNormal: String,
+    val autoFallbackEerie: String,
     val initialMessages: List<ChatMessage>,
     val quickPrompts: List<QuickReplyScript>
 )
@@ -142,16 +159,20 @@ data class QuickReplyScript(
 
 data class OrderRecord(
     val id: String,
+    @DrawableRes val thumbResId: Int,
     val shopName: String,
     val itemTitle: String,
     val statusLabel: String,
     val pricePaid: String,
+    val courierText: String,
     val normalTrace: List<String>,
     val anomalyTrace: List<String>
 )
 
 data class VideoFeedItem(
     val id: String,
+    @DrawableRes val imageResId: Int,
+    val camCode: String,
     val authorName: String,
     val title: String,
     val anomalyTitle: String,

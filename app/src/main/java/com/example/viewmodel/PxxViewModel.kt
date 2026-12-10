@@ -11,6 +11,7 @@ import com.example.model.BottomTab
 import com.example.model.ChatMessage
 import com.example.model.JumpscareType
 import com.example.model.OrchardTask
+import com.example.model.PxxProduct
 import com.example.model.QuickReplyScript
 import com.example.model.SlashHelperRecord
 import com.example.model.SubScreen
@@ -38,6 +39,7 @@ data class TransientUiState(
     val groceryDistanceMeters: Int = 18,
     val chatMessagesMap: Map<String, List<ChatMessage>> = PxxCatalogData.chatThreads.associate { it.id to it.initialMessages },
     val readThreadIds: Set<String> = emptySet(),
+    val chatTypingThreadId: String? = null,
     val activeJumpscare: ActiveJumpscare? = null,
     val detectedClipboardPayload: ShareTokenPayload? = null,
     val activeShareDialogText: String? = null,
@@ -83,7 +85,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
                 soundEngine.soundEnabled = state.soundEnabled
             }
         }
-        // 0.1秒高频电商倒计时驱动（1:1还原 00:59:57.7 跳字感）
         viewModelScope.launch {
             while (true) {
                 delay(100L)
@@ -93,7 +94,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        // 非阻塞探测静态 GitHub Pages 网页端 (https://pxx.syal.site) 是否已上线
         viewModelScope.launch {
             delay(700L)
             refreshCloudStatusAndRoom()
@@ -193,7 +193,7 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ========================================================================
-    // 砍一刀核心逻辑（芝诺悖论小数位 + 民俗借运异变 + 第5刀静默突脸）
+    // 砍一刀核心逻辑
     // ========================================================================
     fun performSlashCut() {
         val currentSlash = persistedState.value.slashCount
@@ -209,12 +209,12 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(lastSlashWheelResult = msg) }
             }
             nextCutIndex == 3 -> {
-                soundEngine.playCoinDing()
-                _uiState.update { it.copy(lastSlashWheelResult = "抽中【红绳压岁铜钱碎片】，砍掉 0.009 元") }
+                soundEngine.playFolkloreKnock()
+                _uiState.update { it.copy(lastSlashWheelResult = "抽中【红绳压口铜钱碎片】，砍掉 0.009 元") }
             }
             nextCutIndex == 4 -> {
                 soundEngine.playFolkloreKnock()
-                _uiState.update { it.copy(lastSlashWheelResult = "抽中【替身草人纸样 x1】，附近空置房已自动应单") }
+                _uiState.update { it.copy(lastSlashWheelResult = "抽中【替身草人纸样 x1】，对门空置房已自动应单") }
             }
             nextCutIndex == 5 -> {
                 _uiState.update { it.copy(lastSlashWheelResult = "正在连接门外附近设备...") }
@@ -286,7 +286,7 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.recordOrchardWater(anomalyDelta = 8)
         }
-        if (nextCount == 4) {
+        if (nextCount == 3) {
             showToast("果树品种已更新：幸福里7栋地基老歪脖槐（已挂红布条）")
         }
     }
@@ -347,63 +347,110 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ========================================================================
-    // 聊天客服 / 团长对话交互
+    // 聊天客服 / 团长对话交互（支持快捷追问、自由输入提问、发送商品咨询卡）
     // ========================================================================
-    fun sendQuickPrompt(threadId: String, script: QuickReplyScript) {
+    private fun dispatchChatExchange(
+        threadId: String,
+        userText: String,
+        normalReply: String,
+        anomalyReply: String,
+        scareOnAnomaly: JumpscareType? = null
+    ) {
         soundEngine.vibrateLight()
         val stage = persistedState.value.anomalyStage
+        val threadTitle = PxxCatalogData.chatThreads.find { it.id == threadId }?.title ?: "对方"
         val userMsg = ChatMessage(
             id = "u_${System.currentTimeMillis()}",
             fromSelf = true,
             senderLabel = "我",
-            content = script.userText,
+            content = userText,
             timestamp = "刚刚"
         )
         _uiState.update { state ->
             val old = state.chatMessagesMap[threadId].orEmpty()
-            state.copy(chatMessagesMap = state.chatMessagesMap + (threadId to (old + userMsg)))
+            state.copy(
+                chatMessagesMap = state.chatMessagesMap + (threadId to (old + userMsg)),
+                chatTypingThreadId = threadId
+            )
         }
 
         viewModelScope.launch {
             repository.addAnomalyPoints(7)
             delay(650L)
             val useAnomaly = stage >= 1
-            val replyText = if (useAnomaly) script.anomalyReply else script.normalReply
+            val replyText = if (useAnomaly) anomalyReply else normalReply
             val replyMsg = ChatMessage(
                 id = "r_${System.currentTimeMillis()}",
                 fromSelf = false,
-                senderLabel = "对方",
+                senderLabel = threadTitle,
                 content = replyText,
-                timestamp = if (stage >= 3) "03:44" else "刚刚",
-                isSystemAlert = stage >= 3
+                timestamp = if (useAnomaly) "03:44" else "刚刚",
+                isSystemAlert = useAnomaly
             )
             soundEngine.playFolkloreKnock()
             _uiState.update { state ->
                 val old = state.chatMessagesMap[threadId].orEmpty()
-                state.copy(chatMessagesMap = state.chatMessagesMap + (threadId to (old + replyMsg)))
+                state.copy(
+                    chatMessagesMap = state.chatMessagesMap + (threadId to (old + replyMsg)),
+                    chatTypingThreadId = null
+                )
             }
-            if (useAnomaly && script.triggerJumpscareOnHighAnomaly != null) {
-                delay(900L)
+            if (useAnomaly && scareOnAnomaly != null) {
+                delay(850L)
                 triggerJumpscare(
-                    type = script.triggerJumpscareOnHighAnomaly,
+                    type = scareOnAnomaly,
                     whisper = "别问了，他就在门外听着呢"
                 )
             }
         }
     }
 
-    fun onBuyerPhotoDeepInspect(jumpscareType: JumpscareType) {
+    fun sendQuickPrompt(threadId: String, script: QuickReplyScript) {
+        dispatchChatExchange(
+            threadId = threadId,
+            userText = script.userText,
+            normalReply = script.normalReply,
+            anomalyReply = script.anomalyReply,
+            scareOnAnomaly = script.triggerJumpscareOnHighAnomaly
+        )
+    }
+
+    fun sendFreeChatMessage(threadId: String, rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty()) return
+        val thread = PxxCatalogData.chatThreads.find { it.id == threadId } ?: PxxCatalogData.chatThreads.first()
+        val scare = if (text.contains("谁") || text.contains("退") || text.contains("死")) JumpscareType.PEEPHOLE_FACE else null
+        dispatchChatExchange(
+            threadId = threadId,
+            userText = text,
+            normalReply = thread.autoFallbackNormal,
+            anomalyReply = thread.autoFallbackEerie,
+            scareOnAnomaly = scare
+        )
+    }
+
+    fun sendProductConsultCard(threadId: String, product: PxxProduct) {
+        dispatchChatExchange(
+            threadId = threadId,
+            userText = "咨询商品：《${product.posterHeadline}》 ¥${product.priceText}",
+            normalReply = "亲亲，这款商品现在拼单享限时补贴价，今天拍下今晚就能安排同城出库哦。",
+            anomalyReply = "亲亲，您看的这件《${product.posterHeadline}》正好有一件幸福里同单元未签收的现成包裹，今晚03:44直接给您转放门口地垫哈。",
+            scareOnAnomaly = product.buyerPhotoJumpscare
+        )
+    }
+
+    fun onBuyerPhotoDeepInspect(jumpscareType: JumpscareType, whisper: String = "你在看晒图里的反光，反光里的人也在看你") {
         viewModelScope.launch {
             repository.addAnomalyPoints(8)
         }
         triggerJumpscare(
             type = jumpscareType,
-            whisper = "你在看晒图里的反光，反光里的人也在看你"
+            whisper = whisper
         )
     }
 
     // ========================================================================
-    // 纯口令无服务端状态链整合（同时兼容剪贴板互传与 GitHub Pages 静态网页端）
+    // 纯口令无服务端状态链整合
     // ========================================================================
     fun openShareSheet(sceneType: String, itemTitle: String, productId: String = "") {
         val state = persistedState.value
@@ -434,7 +481,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(activeShareDialogText = null) }
     }
 
-    /** 当APP获得窗口焦点或收到 GitHub Pages 深链时解码口令内嵌的完整状态链 */
     fun inspectClipboardOrDeepLink(rawText: String, forceEvenIfSelfCopied: Boolean = false) {
         val trimmed = rawText.trim()
         if (trimmed.isBlank()) return
@@ -451,7 +497,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(detectedClipboardPayload = null) }
     }
 
-    /** 点击口令弹窗确认：直接从口令状态链合并助力榜，并把带有本机签名的新接力回执口令写入剪贴板 */
     fun confirmAssistClipboardToken(onCopyReceiptToClipboard: (String) -> Unit) {
         val payload = _uiState.value.detectedClipboardPayload ?: return
         val state = persistedState.value
@@ -460,7 +505,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
 
         val isOwnRoomReceipt = payload.isAckReceipt && payload.roomCode.isNotBlank() && payload.roomCode == state.activeRoomCode
         if (isOwnRoomReceipt) {
-            // 收到好友从网页端或另一台APP发回的回执接力口令：无须后端，直接解出全部帮砍链落盘！
             val incomingChain = payload.helperChain.ifEmpty {
                 listOf(
                     CloudAssistEvent(
@@ -480,7 +524,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // 本机作为帮砍人：把本机尾号压入口令接力链，生成可回传/可继续接力的新夕口令
         val myEvent = CloudAssistEvent(
             helperAlias = "尾号$myTail",
             cutText = if (payload.cutCount >= 2) "-0.0001元" else "-0.009元",
@@ -490,7 +533,7 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         val updatedChain = (listOf(myEvent) + payload.helperChain).take(8)
         val ackPayload = payload.copy(
             cutCount = payload.cutCount + 1,
-            anomalyStage = maxOf(payload.anomalyStage, state.anomalyStage) + 1,
+            anomalyStage = (maxOf(payload.anomalyStage, state.anomalyStage) + 1).coerceAtMost(4),
             isAckReceipt = true,
             helperAlias = "尾号$myTail",
             helperChain = updatedChain
@@ -520,9 +563,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ========================================================================
-    // 个人中心设置与一键恢复日常伪装
-    // ========================================================================
     fun setSoundEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setSoundEnabled(enabled) }
     }

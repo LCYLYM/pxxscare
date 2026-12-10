@@ -66,7 +66,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val persisted by viewModel.persistedState.collectAsStateWithLifecycle()
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
             MyApplicationTheme(anomalyLevel = persisted.anomalyStage) {
                 PxxRootApp(
@@ -84,10 +83,6 @@ class MainActivity : ComponentActivity() {
         handleIncomingDeepLink(intent)
     }
 
-    /**
-     * Android 10+ 规定仅在窗口真正获得前台焦点后才允许读取剪贴板：
-     * 在 onWindowFocusChanged(true) 中检测好友发来的 ￥PXX-...￥ 或 https://pxx.syal.site/k/... 口令
-     */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
@@ -242,9 +237,11 @@ fun PxxRootApp(
                         anomalyStage = persisted.anomalyStage,
                         deviceTail = persisted.deviceTail,
                         timerText = viewModel.formatFlashTimer(2),
-                        onOpenChat = { threadId -> viewModel.openSubScreen(SubScreen.ChatDetail(threadId)) },
+                        onOpenChat = { threadId, prodId ->
+                            viewModel.openSubScreen(SubScreen.ChatDetail(threadId, prodId))
+                        },
                         onShareProduct = { prod -> viewModel.openShareSheet("ITEM", prod.posterHeadline, prod.id) },
-                        onBuyerPhotoZoomScare = { type -> viewModel.onBuyerPhotoDeepInspect(type) },
+                        onBuyerPhotoZoomScare = { type, whisper -> viewModel.onBuyerPhotoDeepInspect(type, whisper) },
                         onGroupBuyMatched = { msg -> viewModel.showToast(msg) },
                         onBack = { viewModel.navigateBack() }
                     )
@@ -266,8 +263,13 @@ fun PxxRootApp(
 
                     is SubScreen.ChatDetail -> ChatDetailScreen(
                         threadId = currentSub.threadId,
+                        contextProductId = currentSub.contextProductId,
+                        anomalyStage = persisted.anomalyStage,
+                        isTyping = uiState.chatTypingThreadId == currentSub.threadId,
                         messages = uiState.chatMessagesMap[currentSub.threadId].orEmpty(),
                         onSelectPrompt = { script -> viewModel.sendQuickPrompt(currentSub.threadId, script) },
+                        onSendFreeMessage = { text -> viewModel.sendFreeChatMessage(currentSub.threadId, text) },
+                        onSendContextProduct = { prod -> viewModel.sendProductConsultCard(currentSub.threadId, prod) },
                         onBack = { viewModel.navigateBack() }
                     )
 
@@ -283,13 +285,16 @@ fun PxxRootApp(
                     is SubScreen.OrderLogistics -> OrderLogisticsScreen(
                         orderId = currentSub.orderId,
                         anomalyStage = persisted.anomalyStage,
+                        deviceTail = persisted.deviceTail,
+                        onContactSupport = {
+                            viewModel.openSubScreen(SubScreen.ChatDetail("thread_grocery_leader"))
+                        },
                         onBack = { viewModel.navigateBack() }
                     )
                 }
             }
         }
 
-        // 剪贴板口令自动弹窗
         ClipboardTokenModal(
             payload = uiState.detectedClipboardPayload,
             onConfirmAssist = {
@@ -300,7 +305,6 @@ fun PxxRootApp(
             onDismiss = { viewModel.dismissDetectedClipboardModal() }
         )
 
-        // 分享夕口令与手动粘贴核验弹窗
         ShareTokenDialog(
             shareText = uiState.activeShareDialogText,
             sceneLabel = uiState.activeShareSceneLabel,
@@ -317,7 +321,6 @@ fun PxxRootApp(
             onDismiss = { viewModel.dismissShareSheet() }
         )
 
-        // 顶部轻提示横条
         AnimatedVisibility(
             visible = uiState.bannerToast != null,
             enter = fadeIn(),
@@ -343,7 +346,6 @@ fun PxxRootApp(
             }
         }
 
-        // 最高层：电影级安全限幅民俗突脸惊吓层
         JumpscareOverlay(
             activeJumpscare = uiState.activeJumpscare,
             onFinished = { viewModel.clearJumpscare() }

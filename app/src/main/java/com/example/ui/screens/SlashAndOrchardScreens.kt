@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,9 +19,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -24,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,8 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,27 +51,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.PxxCatalogData
 import com.example.model.OrchardTask
 import com.example.model.SlashHelperRecord
 import com.example.ui.theme.PxxGold
 import com.example.ui.theme.PxxOrchardGreen
 import com.example.ui.theme.PxxRed
+import kotlinx.coroutines.delay
 
 // ============================================================================
-// 1. 砍一刀 · 免单领现（民间“买命钱/借寿留一分尾子”芝诺悖论 + 跨端夕口令邀友替砍）
+// 1. 砍一刀 · 免单领现（真实大红包金币插画 -> 烛光红手印替身草人契纸异变 + 跨端夕口令邀友替砍）
 // ============================================================================
 
 @Composable
@@ -84,12 +93,14 @@ fun SlashFreeScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val bgTop = if (anomalyStage >= 3) Color(0xFF6B0F0B) else Color(0xFFE02E24)
-    val bgBottom = if (anomalyStage >= 3) Color(0xFF2B0706) else Color(0xFFB5160E)
+    val isEerieRitual = slashCount >= 3 || anomalyStage >= 3
+    val bgTop = if (isEerieRitual) Color(0xFF540C09) else Color(0xFFE02E24)
+    val bgBottom = if (isEerieRitual) Color(0xFF1E0505) else Color(0xFFB5160E)
+    val bannerRes = if (isEerieRitual) R.drawable.pxx_slash_banner_eerie else R.drawable.pxx_slash_banner_normal
 
     val prizeTitle = when {
         slashCount >= 5 -> "今晚子时替身免单契（已按手印锁单）"
-        slashCount >= 3 -> "500.00元买路零钱（差一分尾子压箱底）"
+        isEerieRitual -> "500.00元买路零钱（差一分尾子压箱底）"
         else -> "500.00元现金大红包（满额直接打款零钱）"
     }
 
@@ -99,7 +110,6 @@ fun SlashFreeScreen(
             .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        // 顶部栏
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -111,7 +121,7 @@ fun SlashFreeScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
             }
             Text(
-                text = if (anomalyStage >= 3) "砍价借运 · 房间#$roomCode" else "砍价免费拿 · 现金直提",
+                text = if (isEerieRitual) "砍价借运 · 房间#$roomCode" else "砍价免费拿 · 现金直提",
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -126,150 +136,180 @@ fun SlashFreeScreen(
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 主免单进度白金大卡
             item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFFFFFBF2))
-                        .border(2.dp, PxxGold, RoundedCornerShape(16.dp))
-                        .padding(16.dp),
+                        .border(2.dp, PxxGold, RoundedCornerShape(16.dp)),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // 顶部 16:9 真实主视觉横幅（喜庆金币大红包 -> 烛光红手印草人契纸）
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFFFFEBEE))
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = prizeTitle,
-                            color = PxxRed,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "已砍 499.${if (slashCount == 0) "50" else "99"}+ 元，仅差最后",
-                        color = Color(0xFF444444),
-                        fontSize = 13.sp
-                    )
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = remainingAmountText,
-                            color = PxxRed,
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                        Text(
-                            text = " 元",
-                            color = PxxRed,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 5.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { progressRatio },
-                        color = PxxRed,
-                        trackColor = Color(0xFFFFCDD2),
-                        modifier = Modifier
                             .fillMaxWidth()
-                            .height(12.dp)
-                            .clip(RoundedCornerShape(50))
-                    )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Text(
-                        text = "当前进度 ${(progressRatio * 100f)}%，老规矩留一分尾子需活人应声",
-                        color = if (slashCount >= 3) Color(0xFF8E1610) else Color(0xFF888888),
-                        fontSize = 11.sp
-                    )
-
-                    if (lastWheelResult != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                            .aspectRatio(16f / 9f)
+                    ) {
+                        Image(
+                            painter = painterResource(id = bannerRes),
+                            contentDescription = prizeTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFFFF3E0))
-                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(0x52000000),
+                                            Color.Transparent,
+                                            Color(0xF5FFFBF2)
+                                        )
+                                    )
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 10.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xDE7A0C08))
+                                .border(1.dp, PxxGold, RoundedCornerShape(50))
+                                .padding(horizontal = 12.dp, vertical = 3.5.dp)
                         ) {
                             Text(
-                                text = lastWheelResult,
-                                color = Color(0xFFB71C1C),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
+                                text = prizeTitle,
+                                color = PxxGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // 本机直接再砍一刀按钮
-                    Button(
-                        onClick = onPerformSlash,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PxxRed,
-                            contentColor = PxxGold
-                        ),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("slash_action_btn")
+                    Column(
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = when {
-                                slashCount == 0 -> "免费砍第一刀（必得大额暴击）"
-                                slashCount < 4 -> "再砍一刀 冲刺免单提现"
-                                else -> "按红手印继续强砍尾款（已砍${slashCount}刀）"
-                            },
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Black
+                            text = "已砍 499.${if (slashCount == 0) "50" else "99"}+ 元，仅差最后",
+                            color = Color(0xFF444444),
+                            fontSize = 13.sp
                         )
-                    }
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = remainingAmountText,
+                                color = PxxRed,
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = " 元",
+                                color = PxxRed,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(bottom = 5.dp)
+                            )
+                        }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // 跨端拉真人好友复制口令 / pxx.syal.site 联动按钮
-                    Button(
-                        onClick = onShareSlashToken,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PxxGold,
-                            contentColor = Color(0xFF6B100A)
-                        ),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                            .testTag("slash_share_friend_btn")
-                    ) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { progressRatio },
+                            color = PxxRed,
+                            trackColor = Color(0xFFFFCDD2),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(12.dp)
+                                .clip(RoundedCornerShape(50))
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
                         Text(
-                            text = if (cloudOnline) {
-                                "复制夕口令拉好友替砍（pxx.syal.site已连线）"
-                            } else {
-                                "复制夕口令发给朋友帮砍（支持剪贴板识别）"
-                            },
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            text = "当前进度 ${(progressRatio * 100f)}%，老规矩留一分尾子需活人应声",
+                            color = if (isEerieRitual) Color(0xFF8E1610) else Color(0xFF888888),
+                            fontSize = 11.sp
                         )
+
+                        if (lastWheelResult != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFFFF3E0))
+                                    .border(1.dp, Color(0xFFFFE0B2), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = lastWheelResult,
+                                    color = Color(0xFFB71C1C),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Button(
+                            onClick = onPerformSlash,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PxxRed,
+                                contentColor = PxxGold
+                            ),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("slash_action_btn")
+                        ) {
+                            Text(
+                                text = when {
+                                    slashCount == 0 -> "免费砍第一刀（必得大额暴击）"
+                                    slashCount < 4 -> "再砍一刀 冲刺免单提现"
+                                    else -> "按红手印继续强砍尾款（已砍${slashCount}刀）"
+                                },
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Button(
+                            onClick = onShareSlashToken,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PxxGold,
+                                contentColor = Color(0xFF6B100A)
+                            ),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .testTag("slash_share_friend_btn")
+                        ) {
+                            Text(
+                                text = if (cloudOnline) {
+                                    "复制夕口令拉好友替砍（pxx.syal.site已连线）"
+                                } else {
+                                    "复制夕口令发给朋友帮砍（支持剪贴板识别）"
+                                },
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
                     }
                 }
             }
 
-            // 好友助力榜（混排真实云端好友 + 民俗诡异邻居/通讯录奶）
             item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x24000000))
+                        .background(Color(0x2B000000))
                         .border(1.dp, Color(0x44FFD54F), RoundedCornerShape(14.dp))
                         .padding(14.dp)
                 ) {
@@ -322,7 +362,7 @@ fun SlashFreeScreen(
 }
 
 // ============================================================================
-// 2. 夕夕果园（民间忌讳：“院中不种老歪脖槐”，子时浇生水、枝挂红布条、剖果睁眼突脸）
+// 2. 夕夕果园（真实晴朗红富士果园 -> 子时7栋后院挂红布条老歪脖槐树全景图 + 裂果特写）
 // ============================================================================
 
 @Composable
@@ -338,39 +378,81 @@ fun OrchardScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    var kettlePouring by remember { mutableStateOf(false) }
-    val kettleTilt by animateFloatAsState(
-        targetValue = if (kettlePouring) -28f else 0f,
-        animationSpec = tween(260),
-        label = "kettle_tilt"
+    var showWaterRipple by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showWaterRipple) {
+        if (showWaterRipple) {
+            delay(720L)
+            showWaterRipple = false
+        }
+    }
+
+    val rippleScale by animateFloatAsState(
+        targetValue = if (showWaterRipple) 2.1f else 0.4f,
+        animationSpec = tween(durationMillis = 700),
+        label = "orchard_ripple_scale"
+    )
+    val rippleAlpha by animateFloatAsState(
+        targetValue = if (showWaterRipple) 0f else 0.9f,
+        animationSpec = tween(durationMillis = 700),
+        label = "orchard_ripple_alpha"
+    )
+
+    val infinitePulse = rememberInfiniteTransition(label = "fruit_pulse")
+    val pulseScale by infinitePulse.animateFloat(
+        initialValue = 0.98f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "fruit_pulse_scale"
     )
 
     val isNightHuai = waterCount >= 3 || anomalyStage >= 2
-    val skyColors = if (isNightHuai) {
-        listOf(Color(0xFF141B17), Color(0xFF232C22), Color(0xFF2C261A))
-    } else {
-        listOf(Color(0xFF7FD8FF), Color(0xFFC4F0FF), Color(0xFFD8F5C8))
-    }
-
+    val bgResId = if (isNightHuai) R.drawable.pxx_orchard_night_huai else R.drawable.pxx_orchard_day
     val feeds = if (isNightHuai) PxxCatalogData.orchardFeedAnomaly else PxxCatalogData.orchardFeedNormal
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(skyColors.last())
+            .background(Color(0xFFF6F6F4))
     ) {
-        // 上半部全画布果园互动场景
+        // 上半部全画幅真实果园 / 子时老槐树互动舞台
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(350.dp)
-                .background(Brush.verticalGradient(skyColors))
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .height(355.dp)
+                .background(Color(0xFF18221B))
         ) {
+            Image(
+                painter = painterResource(id = bgResId),
+                contentDescription = if (isNightHuai) "老宅歪脖槐树" else "洛川苹果园",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // 顶底渐变暗角，衬托顶部导航与底部水滴栏
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0x75000000),
+                                Color.Transparent,
+                                Color.Transparent,
+                                Color(0xAD000000)
+                            )
+                        )
+                    )
+            )
+
             // 顶部导航与树种铭牌
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -379,13 +461,14 @@ fun OrchardScreen(
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "返回",
-                        tint = if (isNightHuai) Color.White else Color(0xFF1E3A1E)
+                        tint = Color.White
                     )
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x55000000))
+                        .background(Color(0x8F000000))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(50))
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -395,7 +478,7 @@ fun OrchardScreen(
                             "品种：洛川脆甜红富士（成熟度 98.${(waterCount + 4).coerceAtMost(9)}%）"
                         },
                         color = Color.White,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -403,118 +486,72 @@ fun OrchardScreen(
                     Icon(
                         Icons.Outlined.Share,
                         contentDescription = "合种分享",
-                        tint = if (isNightHuai) PxxGold else Color(0xFF1E3A1E)
+                        tint = PxxGold
                     )
                 }
             }
 
-            // 果树、泥坡、红布条、红果与蔓延树根绘制
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                // 远景草坡/黄土坡
-                drawOval(
-                    color = if (isNightHuai) Color(0xFF2B271D) else Color(0xFF7CCB5C),
-                    topLeft = Offset(-w * 0.15f, h * 0.68f),
-                    size = Size(w * 1.3f, h * 0.50f)
-                )
-                // 树干（异变后变成嶙峋歪脖槐树干）
-                val trunk = Path().apply {
-                    moveTo(w * 0.44f, h * 0.45f)
-                    lineTo(w * 0.56f, h * 0.45f)
-                    lineTo(w * (if (isNightHuai) 0.63f else 0.59f), h * 0.78f)
-                    lineTo(w * 0.39f, h * 0.78f)
-                    close()
-                }
-                drawPath(trunk, color = if (isNightHuai) Color(0xFF2A1D19) else Color(0xFF7B4B27))
-
-                // 异变阶段：黑褐色树根突破泥土往下爬出画布边缘
-                if (waterCount >= 2 || anomalyStage >= 2) {
-                    val rootCount = (waterCount + 2).coerceAtMost(7)
-                    for (i in 0 until rootCount) {
-                        val rx = w * (0.28f + i * 0.08f)
-                        val rootPath = Path().apply {
-                            moveTo(w * 0.50f, h * 0.76f)
-                            quadraticTo(rx, h * 0.88f, rx + (i - 3) * 14f, h)
+            // 浇水地面水波纹动效
+            if (showWaterRipple) {
+                Canvas(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(x = (-22).dp, y = 64.dp)
+                        .size(96.dp, 40.dp)
+                        .graphicsLayer {
+                            scaleX = rippleScale
+                            scaleY = rippleScale
+                            alpha = rippleAlpha
                         }
-                        drawPath(rootPath, color = Color(0xFF1A110F), style = Stroke(width = 7f))
-                    }
-                }
-
-                // 树冠
-                val canopyColor = if (isNightHuai) Color(0xFF1F3824) else PxxOrchardGreen
-                drawCircle(canopyColor, radius = w * 0.17f, center = Offset(w * 0.36f, h * 0.39f))
-                drawCircle(canopyColor, radius = w * 0.17f, center = Offset(w * 0.64f, h * 0.40f))
-                drawCircle(
-                    color = if (isNightHuai) Color(0xFF29462E) else Color(0xFF52CC62),
-                    radius = w * 0.20f,
-                    center = Offset(w * 0.50f, h * 0.30f)
-                )
-
-                // 树枝下垂的民俗【红布条】（老槐树压胜条）
-                if (isNightHuai) {
-                    val ribbonXs = listOf(0.32f, 0.47f, 0.66f)
-                    ribbonXs.forEach { rx ->
-                        drawLine(
-                            color = Color(0xFFC61A15),
-                            start = Offset(w * rx, h * 0.46f),
-                            end = Offset(w * rx - 6f, h * 0.61f),
-                            strokeWidth = 6f
-                        )
-                    }
-                }
-
-                // 树上红果
-                val fruitPositions = listOf(
-                    Offset(w * 0.38f, h * 0.34f),
-                    Offset(w * 0.53f, h * 0.27f),
-                    Offset(w * 0.61f, h * 0.38f),
-                    Offset(w * 0.46f, h * 0.42f)
-                )
-                fruitPositions.forEachIndexed { idx, pos ->
-                    drawCircle(color = Color(0xFFD6241E), radius = 16f, center = pos)
-                    if (isNightHuai && idx == 3) {
-                        // 第4颗果实浮现一道竖缝白光
-                        drawLine(Color(0xFFF5F0E1), Offset(pos.x, pos.y - 8f), Offset(pos.x, pos.y + 8f), strokeWidth = 3f)
-                    }
+                ) {
+                    drawOval(
+                        color = Color(0xFFB3E5FC),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, size.height),
+                        style = Stroke(width = 4f)
+                    )
                 }
             }
 
-            // 点击树上果实“摘果验熟”隐藏高能交互点
+            // 点击树上裂开红果“摘果验熟”隐藏高能交互点
             if (waterCount >= 2 || anomalyStage >= 1) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(bottom = 52.dp)
+                        .offset(x = 12.dp, y = (-8).dp)
+                        .graphicsLayer {
+                            scaleX = pulseScale
+                            scaleY = pulseScale
+                        }
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xBB7F100C))
-                        .border(1.dp, PxxGold, RoundedCornerShape(50))
+                        .background(Color(0xE07A0E0A))
+                        .border(1.5.dp, PxxGold, RoundedCornerShape(50))
                         .testTag("orchard_inspect_fruit_btn")
                         .clickable(onClick = onInspectRipeFruit)
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .padding(horizontal = 13.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "第4颗红果裂开了 · 点击凑近看看",
                         color = Color.White,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
 
-            // 右下角水壶浇水主按钮
+            // 底部水滴统计与浇水主按钮
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x66000000))
+                        .background(Color(0x9E000000))
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     Text(
@@ -527,7 +564,7 @@ fun OrchardScreen(
 
                 Button(
                     onClick = {
-                        kettlePouring = !kettlePouring
+                        showWaterRipple = true
                         onWaterTree()
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -535,12 +572,12 @@ fun OrchardScreen(
                     ),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(46.dp)
                         .testTag("orchard_water_btn")
                 ) {
                     Text(
                         text = if (isNightHuai) "浇一瓢子时生水 (-10g)" else "浇水 10g（加速成熟）",
-                        fontSize = 13.5.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )

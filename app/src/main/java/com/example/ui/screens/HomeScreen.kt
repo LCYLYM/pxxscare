@@ -1,19 +1,29 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -22,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -34,23 +45,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.data.PxxCatalogData
 import com.example.model.JumpscareType
 import com.example.model.PromoChannelType
@@ -66,6 +81,7 @@ import com.example.ui.components.QuickEntryIconRecharge
 import com.example.ui.components.QuickEntryIconSlashFree
 import com.example.ui.theme.PxxBgGray
 import com.example.ui.theme.PxxCardWhite
+import com.example.ui.theme.PxxGold
 import com.example.ui.theme.PxxGroceryGreen
 import com.example.ui.theme.PxxOrange
 import com.example.ui.theme.PxxPromoMagenta
@@ -74,6 +90,7 @@ import com.example.ui.theme.PxxSearchBg
 import com.example.ui.theme.PxxSubsidyGold
 import com.example.ui.theme.PxxTextMuted
 import com.example.ui.theme.PxxTextPrimary
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
@@ -85,6 +102,14 @@ fun HomeScreen(
     onTriggerCameraScare: (JumpscareType, String) -> Unit
 ) {
     var showCameraScanModal by remember { mutableStateOf(false) }
+    var tickerIdx by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5200L)
+            tickerIdx = (tickerIdx + 1) % 4
+        }
+    }
 
     val filteredProducts = remember(selectedCategory) {
         if (selectedCategory == "推荐" || selectedCategory == "12.12提前优惠") {
@@ -96,6 +121,8 @@ fun HomeScreen(
     }
 
     val productRows = remember(filteredProducts) { filteredProducts.chunked(2) }
+    val tickerPool = if (anomalyStage >= 2) PxxCatalogData.liveTickerEerie else PxxCatalogData.liveTickerNormal
+    val currentTickerText = tickerPool[tickerIdx % tickerPool.size]
 
     Column(
         modifier = Modifier
@@ -109,7 +136,6 @@ fun HomeScreen(
                 .background(PxxCardWhite)
                 .windowInsetsPadding(WindowInsets.statusBars)
         ) {
-            // 搜索框胶囊
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -156,7 +182,6 @@ fun HomeScreen(
                 }
             }
 
-            // 顶部分类横向滚动栏：推荐 | 12.12提前优惠 | 百货 | 食品 | 美妆 | 数码 ...
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -198,6 +223,49 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 14.dp)
         ) {
+            // 0. 实时拼单飘条
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (anomalyStage >= 2) Brush.horizontalGradient(listOf(Color(0xFF281110), Color(0xFF1A1212)))
+                            else Brush.horizontalGradient(listOf(Color(0xFFFFF7F5), Color.White))
+                        )
+                        .clickable { onOpenSubScreen(SubScreen.SlashFree) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(PxxRed)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = currentTickerText,
+                            color = if (anomalyStage >= 2) Color(0xFFFFCDD2) else Color(0xFF5A2825),
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "去看看 >",
+                        color = if (anomalyStage >= 2) PxxGold else PxxRed,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             // 1. 五大金刚区快捷入口
             item {
                 Row(
@@ -240,7 +308,7 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(7.dp))
             }
 
-            // 2. 夕夕买菜 · 明天自提 横栏（1:1复刻参考图第1条带）
+            // 2. 夕夕买菜 · 明天自提 横栏（全量真实商品摄影缩略图）
             item {
                 Row(
                     modifier = Modifier
@@ -310,7 +378,7 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(7.dp))
             }
 
-            // 3. 百亿补贴 · 官方补贴 横栏（1:1复刻参考图第2条带）
+            // 3. 百亿补贴 · 官方补贴 横栏（全量真实商品摄影缩略图）
             item {
                 Row(
                     modifier = Modifier
@@ -381,12 +449,12 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
-            // 4. 双列商品瀑布流（带实时 00:59:57.7 毫秒级跳表、黑底【品牌】标签、最后60分钟红字）
+            // 4. 双列商品瀑布流（真实AI摄影海报 + 实时 00:59:57.7 跳表）
             items(productRows) { rowPair ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.5.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val first = rowPair[0]
@@ -414,8 +482,19 @@ fun HomeScreen(
         }
     }
 
-    // 拍照搜同款诡异取景框弹窗
+    // 拍照搜同款真实取景框弹窗（真实暗场走廊人影实拍图 + 动态红色激光扫描线）
     if (showCameraScanModal) {
+        val infiniteTransition = rememberInfiniteTransition(label = "cam_laser")
+        val laserProgress by infiniteTransition.animateFloat(
+            initialValue = 0.14f,
+            targetValue = 0.82f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1900, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "laser_y"
+        )
+
         Dialog(onDismissRequest = { showCameraScanModal = false }) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -433,35 +512,63 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(190.dp)
+                            .aspectRatio(4f / 3f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0A0D0C))
-                            .border(1.dp, PxxRed, RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
+                            .border(1.5.dp, PxxRed, RoundedCornerShape(10.dp))
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val w = size.width
-                            val h = size.height
-                            // 红色扫描准星框
-                            drawLine(PxxRed, Offset(w * 0.12f, h * 0.48f), Offset(w * 0.88f, h * 0.48f), strokeWidth = 2f)
-                            // 幽暗背景里的模糊肩头黑影
-                            drawCircle(Color(0xFF232826), radius = w * 0.14f, center = Offset(w * 0.66f, h * 0.42f))
-                            drawOval(
-                                color = Color(0xFF1E2321),
-                                topLeft = Offset(w * 0.48f, h * 0.54f),
-                                size = androidx.compose.ui.geometry.Size(w * 0.36f, h * 0.42f)
+                        val boxW = maxWidth
+                        val boxH = maxHeight
+
+                        Image(
+                            painter = painterResource(id = R.drawable.pxx_scene_camera_scan),
+                            contentDescription = "实时识物取景画面",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        // AR人形识别红框
+                        Box(
+                            modifier = Modifier
+                                .offset(x = boxW * 0.26f, y = boxH * 0.08f)
+                                .size(width = boxW * 0.38f, height = boxH * 0.68f)
+                                .border(1.5.dp, Color(0xE6FF5252), RoundedCornerShape(6.dp))
+                        )
+
+                        // 红色激光扫描线
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .offset(y = boxH * laserProgress)
+                                .height(2.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color.Transparent, PxxRed, PxxGold, PxxRed, Color.Transparent)
+                                    )
+                                )
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xD90A0C0E))
+                                .border(1.dp, PxxRed.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "已框选您右后方 0.4 米处立姿人形物（匹配度 99.4%）\n同款商品：《幸福里402未签收拼单替身》 ¥0.01",
+                                color = Color(0xFFFFCDD2),
+                                fontSize = 11.5.sp,
+                                lineHeight = 17.sp
                             )
                         }
-                        Text(
-                            text = "已框选您右后方 0.4 米处立姿人形物\n匹配商品：《幸福里402未签收拼单替身》 ¥0.01",
-                            color = Color(0xFFFFCDD2),
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.padding(14.dp)
-                        )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -548,16 +655,14 @@ private fun ProductWaterfallCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(PxxCardWhite)
             .testTag("product_card_${product.id}")
             .clickable(onClick = onClick)
     ) {
-        // 1:1 电商主图海报
         ProductPosterCanvas(product = product, anomalyStage = anomalyStage)
 
         Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp)) {
-            // 标题行（带黑底白字【品牌】角标）
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (product.isBrand) {
                     Box(
@@ -578,7 +683,7 @@ private fun ProductWaterfallCard(
                 Text(
                     text = displayTitle,
                     color = PxxTextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -587,7 +692,6 @@ private fun ProductWaterfallCard(
 
             Spacer(modifier = Modifier.height(5.dp))
 
-            // 橙红闪电限时折扣 + 00:59:57.7 毫秒跳字框（1:1复刻参考图）
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -620,7 +724,6 @@ private fun ProductWaterfallCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // 底行：最后60分钟 ¥29.01 已抢96件
             Row(
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier.fillMaxWidth()
