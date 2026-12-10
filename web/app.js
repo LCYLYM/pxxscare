@@ -49,6 +49,7 @@
     cameraModal: false,
     lockerPhotoModal: false,
     receiptModal: false,
+    pendingReceipt: null,
     toast: ""
   };
 
@@ -1110,6 +1111,18 @@
         </div>`;
     }
 
+    if (ui.pendingReceipt) {
+      html += `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="color:#E02E24;font-size:15px;">复制失败，请手动复制回执口令</strong>
+            <div style="font-size:11.5px;color:#777;margin:6px 0 8px;">全选下方文字发给好友即可，无需网络与服务端。</div>
+            <textarea readonly rows="7" onclick="this.select()" style="width:100%;border:1px solid #CCC;border-radius:8px;padding:8px;font-size:12px;word-break:break-all;">${esc(ui.pendingReceipt)}</textarea>
+            <button class="btn-pill btn-red" data-act="close-pending-receipt" style="margin-top:10px;padding:9px;">我已复制好</button>
+          </div>
+        </div>`;
+    }
+
     if (ui.cameraModal) {
       html += `
         <div class="modal-backdrop">
@@ -1310,6 +1323,7 @@
           render();
         }
         else if (act === "close-receipt") { ui.receiptModal = false; render(); }
+        else if (act === "close-pending-receipt") { ui.pendingReceipt = null; render(); }
         else if (act === "do-slash") {
           state.slashCount += 1;
           addAnomaly(state.slashCount >= 3 ? 9 : 5);
@@ -1383,9 +1397,14 @@
         else if (act === "close-share") { ui.shareModal = null; render(); }
         else if (act === "copy-share") {
           const txt = ui.shareModal.text;
-          ui.shareModal = null;
           copyText(txt).then((ok) => {
-            showToast(ok ? "夕口令已复制！发给朋友打开网页或拼夕夕APP即可跨端联动" : `复制失败，请长按手动复制：${txt}`);
+            if (ok) {
+              ui.shareModal = null;
+              showToast("夕口令已复制！发给朋友打开网页或拼夕夕APP即可跨端联动");
+            } else {
+              ui.pendingReceipt = txt;
+              render();
+            }
           });
         }
         else if (act === "parse-pasted") {
@@ -1423,7 +1442,12 @@
             ui.sub = t.productId ? { type: "DETAIL", id: t.productId } : { type: "SLASH" };
             render();
             copyText(ackText).then((ok) => {
-              showToast(ok ? "帮砍成功！回执夕口令已自动复制，发回给好友即可在APP或网页入账" : `帮砍成功！复制失败，请长按手动复制回执口令：${ackText}`);
+              if (ok) {
+                showToast("帮砍成功！回执夕口令已自动复制，发回给好友即可在APP或网页入账");
+              } else {
+                ui.pendingReceipt = ackText;
+                render();
+              }
             });
             setTimeout(() => triggerJumpscare("PEEPHOLE_FACE", "别人的买命尾款你也敢替他应？回执已经签上你名字了"), 450);
           }
