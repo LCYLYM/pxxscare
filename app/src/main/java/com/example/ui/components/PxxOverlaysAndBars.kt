@@ -3,6 +3,8 @@ package com.example.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -444,9 +447,11 @@ fun ShareTokenDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 160.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFF7F7F7))
                         .border(1.dp, Color(0xFFE0E0E0), RoundedCornerShape(8.dp))
+                        .verticalScroll(rememberScrollState())
                         .padding(10.dp)
                 ) {
                     Text(
