@@ -9,6 +9,7 @@
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -26,15 +27,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 支持从 https://pxx.syal.site 分享链接直接唤醒拼夕夕APP -->
+            <!-- 支持从 GitHub Pages 静态网页 https://pxx.syal.site/?pxx=... 直接唤醒拼夕夕APP -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="pxx.syal.site"
-                    android:pathPrefix="/k/" />
+                    android:host="pxx.syal.site" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

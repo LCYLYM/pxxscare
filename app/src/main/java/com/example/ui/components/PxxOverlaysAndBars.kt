@@ -433,7 +433,7 @@ fun ShareTokenDialog(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (cloudOnline) "云端已连线" else "离线双模口令",
+                            text = if (cloudOnline) "网页端已上线" else "纯口令零服务端",
                             color = if (cloudOnline) Color(0xFF2E7D32) else Color(0xFFE65100),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -458,7 +458,7 @@ fun ShareTokenDialog(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "用法：复制发给朋友，朋友打开本APP会自动识别剪贴板弹窗；或在浏览器打开 $serverUrl 粘贴口令即可跨端帮砍联动。",
+                    text = "用法：全部进度与帮砍接力名单已直接压入夕口令，无需后端服务器。好友复制后打开APP会自动识别弹窗，或直接点开口令中的 $serverUrl 静态网页即可跨端帮砍回传。",
                     fontSize = 11.sp,
                     color = Color(0xFF757575),
                     lineHeight = 15.sp

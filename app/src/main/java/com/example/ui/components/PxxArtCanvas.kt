@@ -693,6 +693,8 @@ private fun GenericEcommercePoster(
         PosterVisualType.SHOE_DRYER -> listOf(Color(0xFFEEF5FF), Color(0xFFD7E8FF))
         PosterVisualType.FOLD_PHONE -> listOf(Color(0xFF1E172E), Color(0xFF362754))
         PosterVisualType.WOOD_MIRROR -> listOf(Color(0xFFF6EFE8), Color(0xFFE5D5C5))
+        PosterVisualType.RED_STRING_COIN -> listOf(Color(0xFFFFF4F2), Color(0xFFF3DDD7))
+        PosterVisualType.WIRELESS_DOORBELL -> listOf(Color(0xFFF0F4F8), Color(0xFFD9E4EE))
         else -> listOf(Color(0xFFF4F1EC), Color(0xFFE2DDD5))
     }
     val isDarkBg = product.posterType == PosterVisualType.FOLD_PHONE
@@ -765,7 +767,6 @@ private fun GenericEcommercePoster(
                         size = Size(w * 0.30f, h * 0.48f),
                         cornerRadius = CornerRadius(4f, 4f)
                     )
-                    // 镜内黑影轮廓
                     drawCircle(
                         color = Color(0xFF1A1E22).copy(alpha = if (anomalyStage >= 1) 0.55f else 0.16f),
                         radius = w * 0.055f,
@@ -776,6 +777,51 @@ private fun GenericEcommercePoster(
                         topLeft = Offset(w * 0.43f, h * 0.54f),
                         size = Size(w * 0.14f, h * 0.22f),
                         cornerRadius = CornerRadius(10f, 10f)
+                    )
+                }
+                PosterVisualType.RED_STRING_COIN -> {
+                    // 红绳编织圆环 + 古铜方孔压胜钱
+                    drawCircle(
+                        color = if (anomalyStage >= 2) Color(0xFF6B110D) else Color(0xFFC61C18),
+                        radius = w * 0.23f,
+                        center = Offset(w * 0.50f, h * 0.54f),
+                        style = Stroke(width = 14f)
+                    )
+                    drawCircle(
+                        color = if (anomalyStage >= 2) Color(0xFF6D7A5E) else Color(0xFFC59B38),
+                        radius = w * 0.12f,
+                        center = Offset(w * 0.50f, h * 0.72f)
+                    )
+                    drawRect(
+                        color = Color(0xFF2B1B18),
+                        topLeft = Offset(w * 0.465f, h * 0.685f),
+                        size = Size(w * 0.07f, w * 0.07f)
+                    )
+                }
+                PosterVisualType.WIRELESS_DOORBELL -> {
+                    // 室内插电响铃 + 门外自发电按压开关
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(w * 0.22f, h * 0.34f),
+                        size = Size(w * 0.32f, h * 0.44f),
+                        cornerRadius = CornerRadius(16f, 16f)
+                    )
+                    drawCircle(
+                        color = if (anomalyStage >= 2) PxxRed else Color(0xFF29B6F6),
+                        radius = w * 0.07f,
+                        center = Offset(w * 0.38f, h * 0.56f),
+                        style = Stroke(width = 5f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFFF7F9FA),
+                        topLeft = Offset(w * 0.60f, h * 0.44f),
+                        size = Size(w * 0.18f, h * 0.32f),
+                        cornerRadius = CornerRadius(12f, 12f)
+                    )
+                    drawCircle(
+                        color = if (anomalyStage >= 2) PxxRed else Color(0xFFB0BEC5),
+                        radius = 5f,
+                        center = Offset(w * 0.69f, h * 0.60f)
                     )
                 }
                 else -> {

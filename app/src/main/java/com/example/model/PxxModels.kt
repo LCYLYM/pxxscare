@@ -35,7 +35,9 @@ enum class PosterVisualType {
     SHOE_DRYER,
     FOLD_PHONE,
     WOOD_MIRROR,
-    DOOR_SEAL_STRIP
+    DOOR_SEAL_STRIP,
+    RED_STRING_COIN,
+    WIRELESS_DOORBELL
 }
 
 enum class JumpscareType {

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.network.CloudAssistEvent
 import com.example.network.PxxCloudSyncClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -25,7 +26,8 @@ data class PersistedPxxState(
     val jumpscareEnabled: Boolean = true,
     val serverBaseUrl: String = PxxCloudSyncClient.DEFAULT_BASE_URL,
     val deviceTail: String = "4404",
-    val activeRoomCode: String = ""
+    val activeRoomCode: String = "",
+    val savedTokenAssists: List<CloudAssistEvent> = emptyList()
 ) {
     // 0: 100%正常表层伪装, 1: 细微违和, 2: 民俗忌讳显露, 3: 借运替身深层, 4: 锁单同化
     val anomalyStage: Int
@@ -51,10 +53,12 @@ class PxxPreferencesRepository(private val context: Context) {
         val SERVER_BASE_URL = stringPreferencesKey("server_base_url")
         val DEVICE_TAIL = stringPreferencesKey("device_tail")
         val ACTIVE_ROOM_CODE = stringPreferencesKey("active_room_code")
+        val SAVED_ASSISTS_JSON = stringPreferencesKey("saved_assists_json")
     }
 
     val stateFlow: Flow<PersistedPxxState> = context.pxxDataStore.data.map { prefs ->
         val tail = prefs[Keys.DEVICE_TAIL] ?: "4404"
+        val assistsJson = prefs[Keys.SAVED_ASSISTS_JSON] ?: ""
         PersistedPxxState(
             anomalyPoints = prefs[Keys.ANOMALY_POINTS] ?: 0,
             slashCount = prefs[Keys.SLASH_COUNT] ?: 0,
@@ -65,7 +69,8 @@ class PxxPreferencesRepository(private val context: Context) {
             jumpscareEnabled = prefs[Keys.JUMPSCARE_ENABLED] ?: true,
             serverBaseUrl = prefs[Keys.SERVER_BASE_URL] ?: PxxCloudSyncClient.DEFAULT_BASE_URL,
             deviceTail = tail,
-            activeRoomCode = prefs[Keys.ACTIVE_ROOM_CODE] ?: ""
+            activeRoomCode = prefs[Keys.ACTIVE_ROOM_CODE] ?: "",
+            savedTokenAssists = PxxCloudSyncClient.deserializeHelpersFromJson(assistsJson)
         )
     }
 
@@ -86,6 +91,17 @@ class PxxPreferencesRepository(private val context: Context) {
         context.pxxDataStore.edit { prefs ->
             val current = prefs[Keys.ANOMALY_POINTS] ?: 0
             prefs[Keys.ANOMALY_POINTS] = (current + delta).coerceIn(0, 100)
+        }
+    }
+
+    suspend fun mergeTokenAssists(newEvents: List<CloudAssistEvent>, minStage: Int) {
+        context.pxxDataStore.edit { prefs ->
+            val existing = PxxCloudSyncClient.deserializeHelpersFromJson(prefs[Keys.SAVED_ASSISTS_JSON] ?: "")
+            val merged = (newEvents + existing).distinctBy { "${it.helperAlias}_${it.cutText}" }.take(15)
+            prefs[Keys.SAVED_ASSISTS_JSON] = PxxCloudSyncClient.serializeHelpersToJson(merged)
+            val currentPoints = prefs[Keys.ANOMALY_POINTS] ?: 0
+            val targetFloor = minStage * 22
+            prefs[Keys.ANOMALY_POINTS] = maxOf(currentPoints + 8, targetFloor).coerceIn(0, 100)
         }
     }
 
@@ -116,12 +132,6 @@ class PxxPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setActiveRoomCode(code: String) {
-        context.pxxDataStore.edit { prefs ->
-            prefs[Keys.ACTIVE_ROOM_CODE] = code
-        }
-    }
-
     suspend fun setServerBaseUrl(url: String) {
         context.pxxDataStore.edit { prefs ->
             prefs[Keys.SERVER_BASE_URL] = url.trim().ifBlank { PxxCloudSyncClient.DEFAULT_BASE_URL }
@@ -146,6 +156,7 @@ class PxxPreferencesRepository(private val context: Context) {
             prefs[Keys.SLASH_COUNT] = 0
             prefs[Keys.ORCHARD_WATER_COUNT] = 0
             prefs[Keys.GROCERY_ORDER_COUNT] = 0
+            prefs[Keys.SAVED_ASSISTS_JSON] = ""
             val tail = prefs[Keys.DEVICE_TAIL] ?: "4404"
             prefs[Keys.ACTIVE_ROOM_CODE] = PxxCloudSyncClient.generateRoomCode(tail, Random.nextInt(999))
         }

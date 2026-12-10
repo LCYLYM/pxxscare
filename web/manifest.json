@@ -1,0 +1,9 @@
+{
+  "name": "拼夕夕",
+  "short_name": "拼夕夕",
+  "description": "多实惠 · 多乐趣",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F4F4F4",
+  "theme_color": "#E02E24"
+}

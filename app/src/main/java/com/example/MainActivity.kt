@@ -243,7 +243,7 @@ fun PxxRootApp(
                         deviceTail = persisted.deviceTail,
                         timerText = viewModel.formatFlashTimer(2),
                         onOpenChat = { threadId -> viewModel.openSubScreen(SubScreen.ChatDetail(threadId)) },
-                        onShareProduct = { prod -> viewModel.openShareSheet("ITEM", prod.posterHeadline) },
+                        onShareProduct = { prod -> viewModel.openShareSheet("ITEM", prod.posterHeadline, prod.id) },
                         onBuyerPhotoZoomScare = { type -> viewModel.onBuyerPhotoDeepInspect(type) },
                         onGroupBuyMatched = { msg -> viewModel.showToast(msg) },
                         onBack = { viewModel.navigateBack() }

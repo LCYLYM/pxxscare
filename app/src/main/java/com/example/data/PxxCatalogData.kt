@@ -295,6 +295,71 @@ object PxxCatalogData {
                     )
                 )
             )
+        ),
+        PxxProduct(
+            id = "red_string_coin",
+            category = "百货",
+            isBrand = false,
+            normalTitle = "手工编织本命年红绳铜钱手链男女款复古平安扣转运脚链9块9包邮",
+            anomalyTitle = "老坟头拆迁清出压口铜钱红线（戴上满三日莫沾冷水·剪刀剪不断）",
+            discountLabel = "9.9特卖",
+            priceText = "1.9",
+            originalPriceText = "19.90",
+            soldCountText = "已拼6.4万件",
+            anomalySoldText = "已拴牢64004腕",
+            posterType = PosterVisualType.RED_STRING_COIN,
+            posterHeadline = "手工加粗转运红绳",
+            posterSubPill = "仿古黄铜钱 · 结实耐磨不掉色",
+            posterFooter = "买1送1可同城代系 · 贴身佩戴",
+            skuOptions = listOf("朱砂红单圈【配五帝铜钱】", "本命深红双圈【死扣防丢款】"),
+            anomalySkuOption = "暗褐旧红线【铜钱方孔带绿锈土味】",
+            buyerRawCaption = "一块九包邮编得挺紧实，就是系上之后扣子越缩越紧，洗澡都摘不下来。",
+            buyerPhotoJumpscare = JumpscareType.PEEPHOLE_FACE,
+            groupBuyPartnerName = "老街寿衣杂货张婶",
+            reviews = listOf(
+                ProductReview(
+                    userName = "何***芳",
+                    specText = "已购规格：本命深红双圈【死扣防丢款】",
+                    normalContent = "铜钱沉甸甸的不像塑料，红线颜色偏暗红很耐脏。",
+                    appendDaysLater = "3天后追评：手腕勒出一圈青紫印子，拿指甲刀剪了三次都崩刃了！昨晚做梦一直有个老太太抓着我手腕问我借她压口钱还不还！",
+                    netizenReplies = listOf(
+                        BuyerReplyComment("古玩街老赵", "4120", "快去庙里找师傅解！！你看那铜钱正面根本不是乾隆通宝，四个字是倒着铸的压舌钱，红线浸透了尸油所以剪不断啊！！"),
+                        BuyerReplyComment("小何室友", "1890", "我是她上铺，她昨晚梦游一直拿手腕上的铜钱刮床板，刮了一晚上铁锈味……")
+                    )
+                )
+            )
+        ),
+        PxxProduct(
+            id = "wireless_doorbell",
+            category = "家清",
+            isBrand = true,
+            normalTitle = "家用免打孔无线门铃超远距离穿墙自发电老人呼叫器一拖二响铃",
+            anomalyTitle = "老楼夜间感应门铃（拆下门外按键放抽屉·凌晨三点仍准时连响三声）",
+            discountLabel = "限时7.5折",
+            priceText = "12.8",
+            originalPriceText = "29.90",
+            soldCountText = "已抢812件",
+            anomalySoldText = "今晚03:15待响",
+            posterType = PosterVisualType.WIRELESS_DOORBELL,
+            posterHeadline = "自发电穿墙王门铃",
+            posterSubPill = "免装电池 · 三档音量38首铃声",
+            posterFooter = "即插即用 · 300米隔墙稳定传信",
+            skuOptions = listOf("象牙白【1按键+1插电响铃】", "经典黑【1按键+2卧室响铃】"),
+            anomalySkuOption = "旧楼串频款【自动接收402室求救按铃】",
+            buyerRawCaption = "贴防盗门外挺牢的，声音洪亮，就是半夜偶尔串频自己响两声。",
+            buyerPhotoJumpscare = JumpscareType.PEEPHOLE_FACE,
+            groupBuyPartnerName = "门外按铃访客",
+            reviews = listOf(
+                ProductReview(
+                    userName = "郭***磊",
+                    specText = "已购规格：象牙白【1按键+1插电响铃】",
+                    normalContent = "不用买电池这点很赞，快递放门口按一下屋里听得清清楚楚。",
+                    appendDaysLater = "4天后追评：我以为是熊孩子半夜恶作剧，昨晚睡前特意把门外那个按压发射器抠下来锁进床头柜里了……结果凌晨三点十五分，客厅插座上的响铃照样叮咚响了三下，门外地垫上湿漉漉两个脚印。",
+                    netizenReplies = listOf(
+                        BuyerReplyComment("电工老胡", "2310", "自发电门铃必须手指头用力按下去切割磁感线才会发信号，锁在床头柜里自己响，说明按开关那东西就在你床头柜里面或者趴你床边按的！！")
+                    )
+                )
+            )
         )
     )
 

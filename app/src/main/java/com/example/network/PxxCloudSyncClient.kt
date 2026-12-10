@@ -5,31 +5,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 
 /**
- * 拼夕夕跨端云联动客户端（默认直连 https://pxx.syal.site，支持无服务端离线双模降级）
+ * 拼夕夕纯口令无服务端状态传递协议 (Stateless Token-Embedded Sync v2)
  *
- * 双模原理：
- * 1. 生成的【夕口令】同时包含 https://pxx.syal.site/k/<roomCode> 网页链接 与 ￥PXX-<roomCode>-<payload>￥ 离线编码签章。
- * 2. 当 https://pxx.syal.site 未部署或处于离线环境时：
- *    - 好友复制整段口令打开APP，剪贴板可直接从 <payload> 解码出邀请人尾号、砍价品类与当前民俗异变阶段，立即弹出帮砍弹窗并生成回执口令。
- * 3. 当用户将配套 /cloud-server 部署到 https://pxx.syal.site 后（无需重新打包APK）：
- *    - APP自动通过 HTTPS 同步房间状态，网页粘贴口令或另一台手机APP帮砍，发起方手机会在数秒内实时收到跨端助力与突脸异变事件！
+ * 核心设计：
+ * 1. 所有拼单上下文（房间码、发起人尾号、场景、商品ID、累计刀数、民俗侵蚀阶段、完整帮砍人接力链）
+ *    直接编码进【夕口令】`￥PXX-<code>-<base64url>￥` 以及静态网页参数 `https://pxx.syal.site/?pxx=<base64url>`。
+ * 2. 无需任何后端数据库或云服务器，直接托管在 GitHub Pages 静态网页即可实现：
+ *    - APP 复制夕口令 -> 网页打开链接或粘贴口令立即解码还原完整助力榜与进度；
+ *    - 网页帮砍 -> 自动把新帮砍人压入接力链生成【回执/接力夕口令】并支持 `pxx://share?pxx=...` 一键唤醒 APP；
+ *    - APP 剪贴板识别回执或接力口令 -> 自动合并所有好友助力记录与民俗异变状态！
  */
-data class ShareTokenPayload(
-    val roomCode: String,
-    val inviterTail: String,
-    val sceneType: String, // "SLASH" | "GROCERY" | "ORCHARD" | "ITEM"
-    val itemTitle: String,
-    val anomalyStage: Int,
-    val isAckReceipt: Boolean = false,
-    val helperAlias: String = ""
-)
-
 data class CloudAssistEvent(
     val helperAlias: String,
     val cutText: String,
@@ -37,14 +27,17 @@ data class CloudAssistEvent(
     val timestampText: String
 )
 
-data class CloudRoomSnapshot(
+data class ShareTokenPayload(
     val roomCode: String,
-    val onlineSynced: Boolean,
     val inviterTail: String,
-    val sceneType: String,
+    val sceneType: String, // "SLASH" | "GROCERY" | "ORCHARD" | "ITEM"
     val itemTitle: String,
-    val assistCount: Int,
-    val remoteAssists: List<CloudAssistEvent>
+    val productId: String = "",
+    val cutCount: Int = 1,
+    val anomalyStage: Int = 1,
+    val isAckReceipt: Boolean = false,
+    val helperAlias: String = "",
+    val helperChain: List<CloudAssistEvent> = emptyList()
 )
 
 object PxxCloudSyncClient {
@@ -52,7 +45,8 @@ object PxxCloudSyncClient {
     const val DEFAULT_BASE_URL = "https://pxx.syal.site"
 
     private val tokenRegex = Regex("""￥PXX-([A-Z0-9]{6})-([A-Za-z0-9_-]+)￥""")
-    private val urlCodeRegex = Regex("""pxx\.syal\.site/k/([A-Za-z0-9]{6})""", RegexOption.IGNORE_CASE)
+    private val queryParamRegex = Regex("""[?#&]pxx=([A-Za-z0-9_-]+)""")
+    private val legacyUrlCodeRegex = Regex("""pxx\.syal\.site/k/([A-Za-z0-9]{6})""", RegexOption.IGNORE_CASE)
 
     fun generateRoomCode(deviceTail: String, salt: Int): String {
         val chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -68,204 +62,193 @@ object PxxCloudSyncClient {
         }
     }
 
-    /** 生成可复制发给微信/QQ好友或粘贴到 https://pxx.syal.site 的高还原拼夕夕口令 */
+    fun encodePayloadBase64(payload: ShareTokenPayload): String {
+        val chainArr = JSONArray()
+        payload.helperChain.take(8).forEach { ev ->
+            chainArr.put("${ev.helperAlias.replace("|", "")}|${ev.cutText}|${ev.folkloreNote.replace("|", "")}")
+        }
+        val json = JSONObject().apply {
+            put("v", 2)
+            put("r", payload.roomCode)
+            put("u", payload.inviterTail)
+            put("t", payload.sceneType)
+            put("i", payload.itemTitle.take(20))
+            if (payload.productId.isNotBlank()) put("p", payload.productId)
+            put("c", payload.cutCount)
+            put("s", payload.anomalyStage)
+            put("a", if (payload.isAckReceipt) 1 else 0)
+            if (payload.helperAlias.isNotBlank()) put("h", payload.helperAlias.take(12))
+            if (chainArr.length() > 0) put("l", chainArr)
+        }
+        return Base64.encodeToString(
+            json.toString().toByteArray(StandardCharsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+    }
+
+    /** 生成内嵌完整状态链的纯静态双端通用【夕口令】（同时支持剪贴板识别与 GitHub Pages 直接点开） */
     fun buildClipboardShareText(
         payload: ShareTokenPayload,
         baseUrl: String = DEFAULT_BASE_URL
     ): String {
-        val json = JSONObject().apply {
-            put("r", payload.roomCode)
-            put("u", payload.inviterTail)
-            put("t", payload.sceneType)
-            put("i", payload.itemTitle.take(18))
-            put("s", payload.anomalyStage)
-            put("a", if (payload.isAckReceipt) 1 else 0)
-            put("h", payload.helperAlias.take(12))
-        }
-        val encoded = Base64.encodeToString(
-            json.toString().toByteArray(StandardCharsets.UTF_8),
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-        )
+        val encoded = encodePayloadBase64(payload)
         val cleanBase = baseUrl.trimEnd('/')
+        val webLink = "$cleanBase/?pxx=$encoded"
         return if (payload.isAckReceipt) {
-            "【拼夕夕】我已帮尾号${payload.inviterTail}完成拼单应约，复制整段文字打开拼夕夕查收助力回执 ${cleanBase}/k/${payload.roomCode} ￥PXX-${payload.roomCode}-${encoded}￥"
+            "【拼夕夕】${payload.helperAlias.ifBlank { "同城好友" }}已帮尾号${payload.inviterTail}应下一刀（累计${payload.helperChain.size}人应声），复制整段文字打开拼夕夕APP或点开 $webLink 查收助力回执 ￥PXX-${payload.roomCode}-${encoded}￥"
         } else {
             val actionCopy = when (payload.sceneType) {
                 "GROCERY" -> "正在幸福里B2冷柜凑单次日自提《${payload.itemTitle}》，差1人免配送费"
-                "ORCHARD" -> "在夕夕果园种的果树仅差最后1滴夜露成熟，帮TA浇水免费领整箱水果"
-                "ITEM" -> "发起《${payload.itemTitle}》两人拼团，差1人0.01元成团发货"
-                else -> "正在参加【现金500元免单】，仅差最后0.01元即可提现到账"
+                "ORCHARD" -> "在夕夕果园种的老宅果树仅差最后1瓢夜露成熟，帮TA浇水领整箱红果"
+                "ITEM" -> "发起《${payload.itemTitle}》两人拼团，差1人成团交接"
+                else -> "正在参加【现金500元免单】，仅差最后0.01元即可打款到账"
             }
-            "【拼夕夕】尾号${payload.inviterTail}的好友${actionCopy}！复制整段话打开拼夕夕APP，或点击 ${cleanBase}/k/${payload.roomCode} 帮TA砍一刀 ￥PXX-${payload.roomCode}-${encoded}￥"
+            "【拼夕夕】尾号${payload.inviterTail}的好友${actionCopy}！复制整段话打开拼夕夕APP，或直接点开网页 $webLink 帮TA砍一刀 ￥PXX-${payload.roomCode}-${encoded}￥"
         }
     }
 
-    /** 从剪贴板文本或深链URL中解析夕口令（离线也可完整解析） */
+    /** 从剪贴板文本、`https://pxx.syal.site/?pxx=...` 或 `pxx://share?pxx=...` 无服务端解码完整状态 */
     fun parseFromClipboardOrUri(rawText: String): ShareTokenPayload? {
         if (rawText.isBlank()) return null
-        val match = tokenRegex.find(rawText)
-        if (match != null) {
-            val code = match.groupValues[1]
-            val b64 = match.groupValues[2]
-            return try {
-                val decoded = String(
-                    Base64.decode(b64, Base64.URL_SAFE),
-                    StandardCharsets.UTF_8
-                )
-                val obj = JSONObject(decoded)
-                ShareTokenPayload(
-                    roomCode = obj.optString("r", code),
-                    inviterTail = obj.optString("u", "4404"),
-                    sceneType = obj.optString("t", "SLASH"),
-                    itemTitle = obj.optString("i", "500元现金免单"),
-                    anomalyStage = obj.optInt("s", 1),
-                    isAckReceipt = obj.optInt("a", 0) == 1,
-                    helperAlias = obj.optString("h", "")
-                )
-            } catch (_: Throwable) {
-                ShareTokenPayload(
-                    roomCode = code,
-                    inviterTail = "4404",
-                    sceneType = "SLASH",
-                    itemTitle = "500元现金免单",
-                    anomalyStage = 1
-                )
-            }
+
+        val tokenMatch = tokenRegex.find(rawText)
+        if (tokenMatch != null) {
+            val fallbackCode = tokenMatch.groupValues[1]
+            val b64 = tokenMatch.groupValues[2]
+            return decodeBase64Payload(b64, fallbackCode)
         }
-        val urlMatch = urlCodeRegex.find(rawText)
-        if (urlMatch != null) {
-            val code = urlMatch.groupValues[1].uppercase()
+
+        val queryMatch = queryParamRegex.find(rawText)
+        if (queryMatch != null) {
+            val b64 = queryMatch.groupValues[1]
+            return decodeBase64Payload(b64, "4404AA")
+        }
+
+        val legacyMatch = legacyUrlCodeRegex.find(rawText)
+        if (legacyMatch != null) {
+            val code = legacyMatch.groupValues[1].uppercase()
             return ShareTokenPayload(
                 roomCode = code,
                 inviterTail = "4404",
                 sceneType = "SLASH",
-                itemTitle = "好友分享拼单",
+                itemTitle = "500元现金免单",
                 anomalyStage = 1
             )
         }
         return null
     }
 
-    /** 向 https://pxx.syal.site 创建或更新分享房间（若未部署则在2.4秒内静默降级为离线口令模式） */
-    suspend fun createOrSyncRoom(
-        payload: ShareTokenPayload,
-        baseUrl: String = DEFAULT_BASE_URL
-    ): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val endpoint = "${baseUrl.trimEnd('/')}/api/v1/rooms"
-            val body = JSONObject().apply {
-                put("roomCode", payload.roomCode)
-                put("inviterTail", payload.inviterTail)
-                put("sceneType", payload.sceneType)
-                put("itemTitle", payload.itemTitle)
-                put("anomalyStage", payload.anomalyStage)
-            }
-            val resp = requestJson(endpoint, "POST", body)
-            resp?.optBoolean("ok", false) == true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    /** 好友端（APP或网页）提交“帮砍一刀 / 应约拼单”到 https://pxx.syal.site */
-    suspend fun submitAssistToCloud(
-        roomCode: String,
-        helperAlias: String,
-        anomalyStage: Int,
-        baseUrl: String = DEFAULT_BASE_URL
-    ): CloudRoomSnapshot? = withContext(Dispatchers.IO) {
-        try {
-            val endpoint = "${baseUrl.trimEnd('/')}/api/v1/rooms/$roomCode/assist"
-            val body = JSONObject().apply {
-                put("helperAlias", helperAlias)
-                put("anomalyStage", anomalyStage)
-            }
-            val resp = requestJson(endpoint, "POST", body) ?: return@withContext null
-            parseRoomSnapshot(resp)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /** 轮询查询 https://pxx.syal.site 上是否有真实好友在网页或另一台手机帮砍了当前房间 */
-    suspend fun fetchRoomSnapshot(
-        roomCode: String,
-        baseUrl: String = DEFAULT_BASE_URL
-    ): CloudRoomSnapshot? = withContext(Dispatchers.IO) {
-        try {
-            val endpoint = "${baseUrl.trimEnd('/')}/api/v1/rooms/$roomCode"
-            val resp = requestJson(endpoint, "GET", null) ?: return@withContext null
-            parseRoomSnapshot(resp)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /** 检测 https://pxx.syal.site 服务是否已上线 */
-    suspend fun pingServerHealth(baseUrl: String = DEFAULT_BASE_URL): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val endpoint = "${baseUrl.trimEnd('/')}/api/v1/health"
-            val resp = requestJson(endpoint, "GET", null)
-            resp?.optBoolean("ok", false) == true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun parseRoomSnapshot(resp: JSONObject): CloudRoomSnapshot? {
-        val room = resp.optJSONObject("room") ?: return null
-        val arr = room.optJSONArray("assists") ?: JSONArray()
-        val list = mutableListOf<CloudAssistEvent>()
-        for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            list.add(
-                CloudAssistEvent(
-                    helperAlias = item.optString("helperAlias", "同城好友"),
-                    cutText = item.optString("cutText", "-0.009元"),
-                    folkloreNote = item.optString("folkloreNote", "刚刚 · 跨端应约帮砍"),
-                    timestampText = item.optString("timeText", "刚刚")
-                )
-            )
-        }
-        return CloudRoomSnapshot(
-            roomCode = room.optString("roomCode", ""),
-            onlineSynced = true,
-            inviterTail = room.optString("inviterTail", "4404"),
-            sceneType = room.optString("sceneType", "SLASH"),
-            itemTitle = room.optString("itemTitle", "500元现金免单"),
-            assistCount = list.size,
-            remoteAssists = list
-        )
-    }
-
-    private fun requestJson(urlStr: String, method: String, body: JSONObject?): JSONObject? {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 2400
-            readTimeout = 2800
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "PxxAndroid/1.0")
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
-        }
+    private fun decodeBase64Payload(b64: String, fallbackCode: String): ShareTokenPayload {
         return try {
-            if (body != null) {
-                OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { writer ->
-                    writer.write(body.toString())
-                    writer.flush()
+            val decoded = String(Base64.decode(b64, Base64.URL_SAFE), StandardCharsets.UTF_8)
+            val obj = JSONObject(decoded)
+            val chainList = mutableListOf<CloudAssistEvent>()
+            val arr = obj.optJSONArray("l")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val parts = arr.optString(i, "").split("|")
+                    if (parts.isNotEmpty() && parts[0].isNotBlank()) {
+                        chainList.add(
+                            CloudAssistEvent(
+                                helperAlias = parts.getOrElse(0) { "同城好友" },
+                                cutText = parts.getOrElse(1) { "-0.009元" },
+                                folkloreNote = parts.getOrElse(2) { "口令跨端应声" },
+                                timestampText = "刚刚"
+                            )
+                        )
+                    }
                 }
             }
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val text = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                JSONObject(text)
-            } else {
-                null
+            val helperAlias = obj.optString("h", "")
+            val isAck = obj.optInt("a", 0) == 1
+            if (isAck && helperAlias.isNotBlank() && chainList.none { it.helperAlias == helperAlias }) {
+                chainList.add(
+                    0,
+                    CloudAssistEvent(
+                        helperAlias = helperAlias,
+                        cutText = "-0.009元",
+                        folkloreNote = "回执口令已应约 · 替号主分担半柱香",
+                        timestampText = "刚刚"
+                    )
+                )
             }
-        } finally {
-            conn.disconnect()
+            ShareTokenPayload(
+                roomCode = obj.optString("r", fallbackCode),
+                inviterTail = obj.optString("u", "4404"),
+                sceneType = obj.optString("t", "SLASH"),
+                itemTitle = obj.optString("i", "500元现金免单"),
+                productId = obj.optString("p", ""),
+                cutCount = obj.optInt("c", 1),
+                anomalyStage = obj.optInt("s", 1),
+                isAckReceipt = isAck,
+                helperAlias = helperAlias,
+                helperChain = chainList
+            )
+        } catch (_: Throwable) {
+            ShareTokenPayload(
+                roomCode = fallbackCode,
+                inviterTail = "4404",
+                sceneType = "SLASH",
+                itemTitle = "500元现金免单",
+                anomalyStage = 1
+            )
+        }
+    }
+
+    /** 探测 GitHub Pages 静态网页端 (`https://pxx.syal.site/manifest.json` 或首页) 是否已发布上线 */
+    suspend fun pingStaticPagesOnline(baseUrl: String = DEFAULT_BASE_URL): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val clean = baseUrl.trimEnd('/')
+            val conn = (URL("$clean/manifest.json").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2200
+                readTimeout = 2500
+                setRequestProperty("User-Agent", "PxxAndroid/2.0")
+            }
+            try {
+                conn.responseCode in 200..299
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun serializeHelpersToJson(list: List<CloudAssistEvent>): String {
+        val arr = JSONArray()
+        list.take(15).forEach { ev ->
+            arr.put(
+                JSONObject().apply {
+                    put("a", ev.helperAlias)
+                    put("c", ev.cutText)
+                    put("n", ev.folkloreNote)
+                    put("t", ev.timestampText)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    fun deserializeHelpersFromJson(raw: String): List<CloudAssistEvent> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        CloudAssistEvent(
+                            helperAlias = o.optString("a", "同城好友"),
+                            cutText = o.optString("c", "-0.009元"),
+                            folkloreNote = o.optString("n", "口令跨端应声"),
+                            timestampText = o.optString("t", "刚刚")
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
         }
     }
 }

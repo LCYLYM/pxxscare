@@ -11,7 +11,6 @@ import com.example.model.BottomTab
 import com.example.model.ChatMessage
 import com.example.model.JumpscareType
 import com.example.model.OrchardTask
-import com.example.model.PromoChannelType
 import com.example.model.QuickReplyScript
 import com.example.model.SlashHelperRecord
 import com.example.model.SubScreen
@@ -44,7 +43,6 @@ data class TransientUiState(
     val activeShareDialogText: String? = null,
     val activeShareSceneLabel: String = "",
     val cloudServerOnline: Boolean = false,
-    val remoteCloudAssists: List<CloudAssistEvent> = emptyList(),
     val lastSlashWheelResult: String? = null,
     val bannerToast: String? = null,
     val searchQuery: String = ""
@@ -95,17 +93,10 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        // 后台非阻塞探测 pxx.syal.site 服务连通性与房间实时跨端帮砍轮询
+        // 非阻塞探测静态 GitHub Pages 网页端 (https://pxx.syal.site) 是否已上线
         viewModelScope.launch {
-            delay(600L)
+            delay(700L)
             refreshCloudStatusAndRoom()
-            while (true) {
-                delay(5500L)
-                val sub = _uiState.value.currentSubScreen
-                if (sub == SubScreen.SlashFree || _uiState.value.activeShareDialogText != null) {
-                    refreshCloudStatusAndRoom()
-                }
-            }
         }
     }
 
@@ -226,7 +217,6 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(lastSlashWheelResult = "抽中【替身草人纸样 x1】，附近空置房已自动应单") }
             }
             nextCutIndex == 5 -> {
-                // 经典恐怖节奏：先给0.55秒诡异空拍延迟，再突然猫眼突脸，随后秒切喜庆电商提示
                 _uiState.update { it.copy(lastSlashWheelResult = "正在连接门外附近设备...") }
                 viewModelScope.launch {
                     soundEngine.playFolkloreKnock()
@@ -251,7 +241,8 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun getSlashRemainingAndProgress(): Pair<String, Float> {
-        val cuts = persistedState.value.slashCount + _uiState.value.remoteCloudAssists.size
+        val state = persistedState.value
+        val cuts = state.slashCount + state.savedTokenAssists.size
         return when (cuts) {
             0 -> "0.50" to 0.9990f
             1 -> "0.10" to 0.9998f
@@ -263,16 +254,16 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun getVisibleSlashHelpers(): List<SlashHelperRecord> {
-        val cuts = persistedState.value.slashCount
-        val remoteRecords = _uiState.value.remoteCloudAssists.map { ev ->
+        val state = persistedState.value
+        val remoteRecords = state.savedTokenAssists.map { ev ->
             SlashHelperRecord(
-                helperName = "跨端好友「${ev.helperAlias}」",
+                helperName = "口令好友「${ev.helperAlias}」",
                 timeAndLocation = "${ev.timestampText} · ${ev.folkloreNote}",
                 cutAmountText = ev.cutText,
                 isAnomalous = true
             )
         }
-        val localCount = (cuts + 1).coerceIn(1, PxxCatalogData.slashHelperPool.size)
+        val localCount = (state.slashCount + 1).coerceIn(1, PxxCatalogData.slashHelperPool.size)
         return remoteRecords + PxxCatalogData.slashHelperPool.take(localCount)
     }
 
@@ -412,9 +403,9 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ========================================================================
-    // 剪贴板【夕口令】识别 + https://pxx.syal.site 跨端联动
+    // 纯口令无服务端状态链整合（同时兼容剪贴板互传与 GitHub Pages 静态网页端）
     // ========================================================================
-    fun openShareSheet(sceneType: String, itemTitle: String) {
+    fun openShareSheet(sceneType: String, itemTitle: String, productId: String = "") {
         val state = persistedState.value
         val roomCode = state.activeRoomCode.ifBlank {
             PxxCloudSyncClient.generateRoomCode(state.deviceTail, 1)
@@ -424,7 +415,10 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
             inviterTail = state.deviceTail,
             sceneType = sceneType,
             itemTitle = itemTitle,
-            anomalyStage = state.anomalyStage
+            productId = productId,
+            cutCount = (state.slashCount + state.savedTokenAssists.size).coerceAtLeast(1),
+            anomalyStage = state.anomalyStage,
+            helperChain = state.savedTokenAssists
         )
         val shareText = PxxCloudSyncClient.buildClipboardShareText(payload, state.serverBaseUrl)
         lastSelfCopiedRaw = shareText
@@ -434,17 +428,13 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
                 activeShareSceneLabel = itemTitle
             )
         }
-        viewModelScope.launch {
-            val synced = PxxCloudSyncClient.createOrSyncRoom(payload, state.serverBaseUrl)
-            _uiState.update { it.copy(cloudServerOnline = synced || it.cloudServerOnline) }
-        }
     }
 
     fun dismissShareSheet() {
         _uiState.update { it.copy(activeShareDialogText = null) }
     }
 
-    /** 当APP获得窗口焦点或收到DeepLink时检查剪贴板/链接口令 */
+    /** 当APP获得窗口焦点或收到 GitHub Pages 深链时解码口令内嵌的完整状态链 */
     fun inspectClipboardOrDeepLink(rawText: String, forceEvenIfSelfCopied: Boolean = false) {
         val trimmed = rawText.trim()
         if (trimmed.isBlank()) return
@@ -461,60 +451,62 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(detectedClipboardPayload = null) }
     }
 
-    /** 好友端点击“立即帮TA砍一刀 / 应约拼单”：同步至 pxx.syal.site 并生成回执口令 */
+    /** 点击口令弹窗确认：直接从口令状态链合并助力榜，并把带有本机签名的新接力回执口令写入剪贴板 */
     fun confirmAssistClipboardToken(onCopyReceiptToClipboard: (String) -> Unit) {
         val payload = _uiState.value.detectedClipboardPayload ?: return
-        val myTail = persistedState.value.deviceTail
+        val state = persistedState.value
+        val myTail = state.deviceTail
         _uiState.update { it.copy(detectedClipboardPayload = null) }
 
         if (payload.isAckReceipt) {
-            // 收到好友发回的离线回执口令！直接计入当前助力榜并触发异变
-            val helperLabel = payload.helperAlias.ifBlank { "尾号$myTail" }
-            val newEvent = CloudAssistEvent(
-                helperAlias = helperLabel,
-                cutText = "-0.009元",
-                folkloreNote = "回执口令已应约 · 替您分担半柱香",
-                timestampText = "刚刚"
-            )
-            soundEngine.playFolkloreKnock()
-            _uiState.update {
-                it.copy(remoteCloudAssists = listOf(newEvent) + it.remoteCloudAssists)
+            // 收到好友从网页端或另一台APP发回的回执接力口令：无须后端，直接解出全部帮砍链落盘！
+            val incomingChain = payload.helperChain.ifEmpty {
+                listOf(
+                    CloudAssistEvent(
+                        helperAlias = payload.helperAlias.ifBlank { "同城拼友" },
+                        cutText = "-0.009元",
+                        folkloreNote = "回执口令已应约 · 替您分担半柱香",
+                        timestampText = "刚刚"
+                    )
+                )
             }
+            viewModelScope.launch {
+                repository.mergeTokenAssists(incomingChain, payload.anomalyStage)
+            }
+            soundEngine.playFolkloreKnock()
             openSubScreen(SubScreen.SlashFree)
-            showToast("好友「$helperLabel」已通过口令替您应下一刀！")
+            showToast("已从口令合并 ${incomingChain.size} 位好友应声记录！")
             return
         }
 
-        viewModelScope.launch {
-            repository.addAnomalyPoints(10)
-            val baseUrl = persistedState.value.serverBaseUrl
-            val snap = PxxCloudSyncClient.submitAssistToCloud(
-                roomCode = payload.roomCode,
-                helperAlias = "尾号$myTail",
-                anomalyStage = persistedState.value.anomalyStage,
-                baseUrl = baseUrl
-            )
-            // 同时生成一份离线也可回传的回执口令写入剪贴板
-            val ackPayload = payload.copy(
-                isAckReceipt = true,
-                helperAlias = "尾号$myTail"
-            )
-            val ackText = PxxCloudSyncClient.buildClipboardShareText(ackPayload, baseUrl)
-            lastSelfCopiedRaw = ackText
-            onCopyReceiptToClipboard(ackText)
+        // 本机作为帮砍人：把本机尾号压入口令接力链，生成可回传/可继续接力的新夕口令
+        val myEvent = CloudAssistEvent(
+            helperAlias = "尾号$myTail",
+            cutText = if (payload.cutCount >= 2) "-0.0001元" else "-0.009元",
+            folkloreNote = "APP剪贴板应声 · 已替号主按手印作保",
+            timestampText = "刚刚"
+        )
+        val updatedChain = (listOf(myEvent) + payload.helperChain).take(8)
+        val ackPayload = payload.copy(
+            cutCount = payload.cutCount + 1,
+            anomalyStage = maxOf(payload.anomalyStage, state.anomalyStage) + 1,
+            isAckReceipt = true,
+            helperAlias = "尾号$myTail",
+            helperChain = updatedChain
+        )
+        val ackText = PxxCloudSyncClient.buildClipboardShareText(ackPayload, state.serverBaseUrl)
+        lastSelfCopiedRaw = ackText
+        onCopyReceiptToClipboard(ackText)
 
+        viewModelScope.launch {
+            repository.mergeTokenAssists(updatedChain, payload.anomalyStage)
             soundEngine.playFolkloreKnock()
-            if (snap != null) {
-                _uiState.update { it.copy(cloudServerOnline = true) }
-                showToast("已通过 pxx.syal.site 实时帮尾号${payload.inviterTail}应下一刀！")
-            } else {
-                showToast("已帮砍成功！回执夕口令已复制，可发回给好友查收")
-            }
-            delay(500L)
-            if (payload.anomalyStage >= 2 || persistedState.value.anomalyStage >= 2) {
+            showToast("已帮砍成功！内嵌接力记录的回执口令已自动复制，发回给好友即可入账")
+            delay(480L)
+            if (payload.anomalyStage >= 1 || state.anomalyStage >= 1) {
                 triggerJumpscare(
                     type = JumpscareType.PEEPHOLE_FACE,
-                    whisper = "别人的买命单你也敢随便点？今晚算你一份"
+                    whisper = "别人的买命尾款你也敢应？回执口令已经替你签好字了"
                 )
             }
         }
@@ -522,28 +514,8 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshCloudStatusAndRoom() {
         viewModelScope.launch {
-            val state = persistedState.value
-            val healthy = PxxCloudSyncClient.pingServerHealth(state.serverBaseUrl)
-            if (!healthy) {
-                _uiState.update { it.copy(cloudServerOnline = false) }
-                return@launch
-            }
-            val prevCount = _uiState.value.remoteCloudAssists.size
-            val snap = if (state.activeRoomCode.isNotBlank()) {
-                PxxCloudSyncClient.fetchRoomSnapshot(state.activeRoomCode, state.serverBaseUrl)
-            } else null
-
-            _uiState.update { ui ->
-                ui.copy(
-                    cloudServerOnline = true,
-                    remoteCloudAssists = snap?.remoteAssists ?: ui.remoteCloudAssists
-                )
-            }
-            if (snap != null && snap.remoteAssists.size > prevCount) {
-                val newest = snap.remoteAssists.firstOrNull()
-                soundEngine.playFolkloreKnock()
-                showToast("云端实时联动：${newest?.helperAlias ?: "好友"} 在 pxx.syal.site 替您砍了一刀！")
-            }
+            val online = PxxCloudSyncClient.pingStaticPagesOnline(persistedState.value.serverBaseUrl)
+            _uiState.update { it.copy(cloudServerOnline = online) }
         }
     }
 
@@ -567,7 +539,7 @@ class PxxViewModel(application: Application) : AndroidViewModel(application) {
             repository.setServerBaseUrl(url)
             delay(150L)
             refreshCloudStatusAndRoom()
-            showToast("云联动域名已保存")
+            showToast("GitHub Pages 网页域名已更新")
         }
     }
 

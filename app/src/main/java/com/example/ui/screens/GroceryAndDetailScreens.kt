@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -341,6 +342,7 @@ fun GroceryScreen(
                             .fillMaxWidth()
                             .height(210.dp)
                             .clip(RoundedCornerShape(8.dp))
+                            .clipToBounds()
                             .background(Color(0xFF0E1512))
                     ) {
                         Canvas(
@@ -1029,6 +1031,7 @@ private fun BuyerRawPhotoCanvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .clipToBounds()
                 .clickable(onClick = onToggleZoom)
         ) {
             Canvas(

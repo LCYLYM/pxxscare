@@ -1,0 +1,100 @@
+name: Build Android APK & Publish Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "web/**"
+      - "**.md"
+      - ".github/workflows/github-pages.yml"
+  pull_request:
+    paths-ignore:
+      - "web/**"
+      - "**.md"
+      - ".github/workflows/github-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Caches Gradle distribution, dependencies and build cache between runs.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Prepare .env & signing keystores
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          [ -f .env ] || cp .env.example .env
+          keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::未配置 KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD，使用临时签名：每次构建签名不同，手机需卸载旧版才能安装新版。"
+            keytool -genkeypair -keystore my-upload-key.jks -storepass pxxrelease2026 -alias upload \
+              -keypass pxxrelease2026 -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=PinXiXi Release,OU=Mobile,O=PXX,L=CN,ST=CN,C=CN"
+            echo "STORE_PASSWORD=pxxrelease2026" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=pxxrelease2026" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease
+
+      - name: Collect APK
+        run: |
+          mkdir -p release-apks
+          cp app/build/outputs/apk/release/app-release.apk release-apks/pinxixi-release.apk
+          ls -lh release-apks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pinxixi-android-apk
+          path: release-apks/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish to GitHub Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="拼夕夕 Android 客户端 ${TAG}"
+          else
+            TAG="latest"
+            TITLE="拼夕夕 Android 自动构建版 ($(git rev-parse --short HEAD))"
+            # Move the rolling "latest" release to the current commit.
+            gh release delete latest --yes --cleanup-tag || true
+          fi
+          gh release create "$TAG" release-apks/pinxixi-release.apk \
+            --target "$GITHUB_SHA" --title "$TITLE" --latest \
+            --notes "拼夕夕 Android 客户端自动构建安装包（commit ${GITHUB_SHA::7}）。
+          - \`pinxixi-release.apk\`：已签名安装包，手机直接下载安装
+          - 跨端联动网页端：https://pxx.syal.site"

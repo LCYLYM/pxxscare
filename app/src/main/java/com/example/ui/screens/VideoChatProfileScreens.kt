@@ -580,9 +580,9 @@ fun ProfileTabScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("跨端云联动（剪贴板夕口令）", fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                    Text("跨端联动（纯口令状态链 · 免服务端）", fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = if (cloudOnline) "云服务已在线" else "离线双模待命",
+                        text = if (cloudOnline) "Pages网页已上线" else "纯口令直连就绪",
                         color = if (cloudOnline) PxxGroceryGreen else Color(0xFFE65100),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -590,7 +590,7 @@ fun ProfileTabScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "默认预置 https://pxx.syal.site ，未部署服务端时可离线解析剪贴板口令；部署配套服务端后无需重打APK即可实时跨网帮砍联动。本机房间码：#${persistedState.activeRoomCode}",
+                    text = "全部拼单进度与帮砍人记录直接内嵌在【夕口令】编码中，无需任何后端服务器；网页端可直接用 GitHub Pages 静态托管在 https://pxx.syal.site ，APP与网页复制粘贴口令即可双向完整传递状态。本机房间：#${persistedState.activeRoomCode}",
                     fontSize = 11.5.sp,
                     color = PxxTextMuted,
                     lineHeight = 16.sp
@@ -607,13 +607,13 @@ fun ProfileTabScreen(
                         onClick = { onUpdateServerUrl(serverInput) },
                         colors = ButtonDefaults.buttonColors(containerColor = PxxRed)
                     ) {
-                        Text("保存重连", fontSize = 12.sp)
+                        Text("保存域名", fontSize = 12.sp)
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onRefreshCloud, modifier = Modifier.weight(1f)) {
-                        Text("检测服务连通", fontSize = 12.sp)
+                        Text("检测Pages网页", fontSize = 12.sp)
                     }
                     Button(
                         onClick = onOpenShareTest,
